@@ -45,7 +45,7 @@ def test_shape_variations_JEC_run2(base_path: Path, monkeypatch: pytest.MonkeyPa
         xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
-        schema=processor.NanoAODSchema,
+        schema=NanoAODSchema,
         format="root"
     )
     output = run(config.filesets, treename="Events",
@@ -99,7 +99,7 @@ def test_shape_variations_bysubsample(base_path: Path, monkeypatch: pytest.Monke
         xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
-        schema=processor.NanoAODSchema,
+        schema=NanoAODSchema,
         format="root",
     )
     output = run(config.filesets, treename="Events",
@@ -176,7 +176,7 @@ def test_shape_variations_and_weights_bysubsample(base_path: Path, monkeypatch: 
         xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
-        schema=processor.NanoAODSchema,
+        schema=NanoAODSchema,
         format="root",
     )
     output = run(config.filesets, treename="Events",
@@ -280,7 +280,7 @@ def test_shape_variations_JEC_run3(base_path: Path, monkeypatch: pytest.MonkeyPa
         xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
-        schema=processor.NanoAODSchema,
+        schema=NanoAODSchema,
         format="root"
     )
     output = run(config.filesets, treename="Events",
@@ -318,7 +318,7 @@ def test_shape_variations_ele_SS_run3(base_path: Path, monkeypatch: pytest.Monke
         xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
-        schema=processor.NanoAODSchema,
+        schema=NanoAODSchema,
         format="root"
     )
     output = run(config.filesets, treename="Events",
@@ -357,7 +357,7 @@ def test_shape_variation_default_sequence(base_path: Path, monkeypatch: pytest.M
         xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
-        schema=processor.NanoAODSchema,
+        schema=NanoAODSchema,
         format="root"
     )
     output = run(config.filesets, treename="Events",
@@ -399,7 +399,7 @@ def test_shape_variation_default_sequence_comparison_with_legacy_run2(base_path:
         xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
-        schema=processor.NanoAODSchema,
+        schema=NanoAODSchema,
         format="root"
     )
     output = run(config.filesets, treename="Events",
@@ -577,7 +577,7 @@ def test_shape_variation_JEC_run3_pt_regression(base_path: Path, monkeypatch: py
         xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
-        schema=processor.NanoAODSchema,
+        schema=NanoAODSchema,
         format="root"
     )
     output = run(config.filesets, treename="Events",

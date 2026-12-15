@@ -108,8 +108,8 @@ class ColumnsManager:
                     if data.ndim > 1 and not outarray.flatten:
                         # Check if the array is regular or not
                         # Cannot export to numpy irregular array --> need to be flattened!
-                        if (isinstance(data[col].layout, ak.layout.ListOffsetArray64)
-                            or isinstance(data[col].layout, ak.layout.ListArray64)):
+                        if (isinstance(data[col].layout, ak.contents.ListOffsetArray)
+                            or isinstance(data[col].layout, ak.contents.ListArray)):
                             raise Exception(
                                 f"Trying to export a multidimensional column {col} without flattening it! Please check your configuration"
                             )

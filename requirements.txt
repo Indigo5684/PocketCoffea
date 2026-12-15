@@ -5,7 +5,7 @@ numpy>=1.22.0
 awkward>=2
 mplhep>=0.3.48
 cloudpickle
-vector<1.5.0
+vector
 boost_histogram>=1.5.0
 hist>=2.8.0
 pyaml

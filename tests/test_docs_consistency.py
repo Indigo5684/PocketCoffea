@@ -229,3 +229,36 @@ def test_pinned_tag_example_output_and_override(default_parameters):
     merged = OmegaConf.merge(default_parameters, override)
     tag = re.search(r",(\d{4}-\d{2}-\d{2})\}", page[page.index("To use another tag for a pinned file"):]).group(1)
     assert f"/{tag}/" in merged.jet_scale_factors.btagSF["2022_preEE"].file
+
+
+def _click_option_names(command):
+    names = set()
+    for param in command.params:
+        names.update(param.opts)
+        names.update(param.secondary_opts)
+    return names
+
+
+def _options_on_page(page, command_name):
+    """Every --long-option written on a line of the page that names the command, or in a list item."""
+    found = set()
+    for line in read_page(page).splitlines():
+        if command_name in line or line.lstrip().startswith("- `--"):
+            found.update(re.findall(r"(?<![\w-])(--[a-zA-Z][\w-]*)", line))
+    return found
+
+
+def test_plots_page_options_exist():
+    from pocket_coffea.scripts.plot.make_plots import make_plots
+
+    known = _click_option_names(make_plots)
+    used = _options_on_page("plots.md", "make-plots")
+    assert used, "no option found on the plots page"
+    assert used <= known, used - known
+
+
+def test_plots_page_style_example_is_valid_yaml():
+    from omegaconf import OmegaConf
+
+    conf = OmegaConf.create(_yaml_block_after("plots.md", "The structure of the additional `.yaml` config file"))
+    assert conf.plotting_style.rescale_samples.ttbar == 1.12

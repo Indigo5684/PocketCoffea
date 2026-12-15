@@ -75,6 +75,7 @@ After the skimming phase, the framework applies object calibrations and handles 
 * **Variation Loop**
     The framework automatically loops over all requested systematic variations. For each variation:
     - All calibrators in the sequence are applied to produce corrected object collections
+    - The hook `process_extra_after_calibrators(variation)` is called, before the object preselection
     - The original collections are preserved for calibrators that need uncorrected inputs
     - Events are processed through the full analysis chain (preselection, categories, histograms)
     - Events are reset to original state before processing the next variation
@@ -99,7 +100,7 @@ See the [Calibrators](./calibrators.md) page for detailed documentation on the c
        The user can define the function `define_common_variables_before_presel()` to compute quantities needed for the event preselection. We suggest to reduce at the minimum the amount of computation in this step, since these variables are computed on all the events passing the skim: it is better to postpone heavy processing after the events preselection. 
 
 * **Extra processing before event preselection**
-       The user can define the function `process_extra_before_preselection()` to add any further processing before events preselection.
+       The user can define the function `process_extra_before_presel(variation)` to add any further processing before events preselection.
 
  **Event preselection**
        The preselection cut requested by the user in the configuration are applied and the events not passing the mask are removed from the rest of the processing.
@@ -108,7 +109,7 @@ See the [Calibrators](./calibrators.md) page for detailed documentation on the c
 ### Categories, Weights and Histograms
 
 * **Extra processing after preselection**
-      After the event preselection the number of events is now reduced and the user can add additional processing in the functions `define_common_variables_after_presel()` and `process_extra_after_presel()`. Classifiers, discriminators and MVA techniques should be applied here, now that the number of events has been reduced.
+      After the event preselection the number of events is now reduced and the user can add additional processing in the functions `define_common_variables_after_presel(variation)` and `process_extra_after_presel(variation)`. Classifiers, discriminators and MVA techniques should be applied here, now that the number of events has been reduced.
 
 * **Categories**
       The categories defined by the user in the configuration are computed at this step: each category is a set of `Cut` objects which are applied with an AND. The cut masks are not applied directly, but they are saved to be used later in the histogram filling step.

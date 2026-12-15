@@ -58,3 +58,13 @@ def test_mcstat_dict_is_not_consumed_by_the_first_card():
         card = _datacard(category, mcstat=mcstat).content("shapes.root")
         assert _line(card, category).endswith("autoMCStats 10 1 1")
     assert mcstat == {"threshold": 10, "include_signal": 1, "hist_mode": 1}
+
+
+def test_mcstat_false_writes_no_automcstats_line():
+    card = _datacard(mcstat=False).content("shapes.root")
+    assert "autoMCStats" not in card
+
+
+def test_mcstat_rejects_other_types():
+    with pytest.raises(TypeError):
+        _datacard(mcstat="yes")

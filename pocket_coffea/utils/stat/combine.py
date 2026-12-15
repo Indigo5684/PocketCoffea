@@ -198,7 +198,8 @@ class Datacard:
 
             # set self.mcstat to True for further use
             self.mcstat = True
-        elif isinstance(self.mcstat, bool) and self.mcstat:
+        elif isinstance(self.mcstat, bool):
+            # mcstat=False: no autoMCStats line
             self.threshold = AUTO_MC_STATS["threshold"]
             self.include_signal = AUTO_MC_STATS["include_signal"]
             self.hist_mode = AUTO_MC_STATS["hist_mode"]

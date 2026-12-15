@@ -68,3 +68,23 @@ def test_mcstat_false_writes_no_automcstats_line():
 def test_mcstat_rejects_other_types():
     with pytest.raises(TypeError):
         _datacard(mcstat="yes")
+
+
+def test_columns_stay_apart_with_long_process_names_and_years():
+    processes = (("signal", True, False), ("ttbar_semileptonic", False, True))
+    years = ("2022_preEE", "2022_postEE")
+    card = _datacard("SR", processes=processes, years=years).content("shapes.root")
+    n_columns = len(processes) * len(years)
+    process_lines = [line for line in card.splitlines() if line.startswith("process")]
+    for line in process_lines:
+        assert len(line.split()) == n_columns + 1, line
+    assert len(_line(card, "rate").split()) == n_columns + 1
+    for line in card.splitlines():
+        if "rateParam" in line:
+            assert line.split()[1] == "rateParam", line
+
+
+def test_rateparam_name_longer_than_every_nuisance_name():
+    card = _datacard("SR", processes=(("sig", True, False), ("tt", False, True))).content("shapes.root")
+    line = next(line for line in card.splitlines() if "rateParam" in line)
+    assert line.split()[:3] == ["SF_tt", "rateParam", "*"]

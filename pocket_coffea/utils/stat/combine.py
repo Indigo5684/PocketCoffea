@@ -294,13 +294,21 @@ class Datacard:
 
     @cached_property
     def adjust_columns(self):
-        return (
-            max(
-                *[len(process) for process in self.mc_processes],
-                len(self.bin),
-            )
-            + 4
-        )
+        # The cells hold "{process}_{year}", the rates and the systematic values, not
+        # only the process names: size the columns from what is written in them, so
+        # that two cells are always separated by spaces.
+        cells = [self.bin]
+        for process in self.mc_processes.values():
+            if process.is_data:
+                continue
+            for year in process.years:
+                cells.append(f"{process.name}_{year}")
+                cells.append(format_rate(self.rate(f"{process.name}_{year}")))
+        for systematic in self.systematics.values():
+            for value in systematic.processes.values():
+                cells.append(f"{value[0]}/{value[1]}" if isinstance(value, tuple) else f"{value}")
+        cells.append("rateParam")
+        return max(len(cell) for cell in cells) + 4
 
     def is_empty_dataset(self, dataset: str) -> bool:
         """Check if dataset is empty"""
@@ -824,7 +832,7 @@ class Datacard:
         for process in self.mc_processes.values():
             for year in process.years:
                 if not process.is_signal and process.has_rateParam:
-                    line = f"SF_{process.name}".ljust(self.adjust_syst_colum)
+                    line = f"SF_{process.name}".ljust(self.adjust_syst_colum) + " "
                     line += "rateParam".ljust(self.adjust_columns)
                     line += f"* {process.name}_{year} 1 [0,5]".ljust(
                         self.adjust_columns

@@ -145,3 +145,55 @@ def test_merge_exclude_samples_skips_jobs_with_only_excluded_samples(tmp_path, m
     mo.merge_outputs([], str(tmp_path / "merged.coffea"), jobs_config=str(tmp_path),
                      exclude_samples=["QCD"], max_mem_gb=64)
     assert sorted(f.rsplit("/", 1)[1] for f in loaded) == ["output_job_0.coffea", "output_job_1.coffea"]
+
+
+def _write_mixed_jobs_dir(tmp_path, sumw):
+    """Like `_write_jobs_dir`, but `sumw` gives the sum_genweights value of each dataset
+    of each job as is, so that a test can give the same dataset different types."""
+    import types
+    import cloudpickle
+    import yaml
+    from coffea.util import save
+
+    samples = {"DATA_2018_EraA": "DATA", "QCD_2018": "QCD"}
+    jobs_list = {}
+    for i, job in enumerate(sumw):
+        out = str(tmp_path / f"output_job_{i}.coffea")
+        save({"sum_genweights": dict(job)}, out)
+        jobs_list[f"job_{i}"] = {"output_file": out,
+                                 "filesets": {d: {"metadata": {"sample": samples[d]}} for d in job}}
+    cfg = types.SimpleNamespace(save_skimmed_files=False,
+                                processor_instance=types.SimpleNamespace(postprocess=lambda acc: acc))
+    with open(tmp_path / "config.pkl", "wb") as f:
+        cloudpickle.dump(cfg, f)
+    with open(tmp_path / "jobs_config.yaml", "w") as f:
+        yaml.safe_dump({"job_dir": str(tmp_path), "output_dir": str(tmp_path),
+                        "config_pkl_total": str(tmp_path / "config.pkl"), "jobs_list": jobs_list}, f)
+
+
+def test_merge_exclude_samples_type_check_ignores_excluded_datasets(tmp_path):
+    # Two mixed jobs whose QCD entries differ in type. The type check runs on the
+    # outputs after the excluded datasets are removed, so excluding QCD merges.
+    import pocket_coffea.scripts.merge_outputs as mo
+    from coffea.util import load
+
+    _write_mixed_jobs_dir(tmp_path, [{"DATA_2018_EraA": 600.0, "QCD_2018": 100},
+                                     {"DATA_2018_EraA": 400.0, "QCD_2018": 50.0}])
+    merged = str(tmp_path / "merged.coffea")
+    mo.merge_outputs([], merged, jobs_config=str(tmp_path), exclude_samples=["QCD"], max_mem_gb=64)
+    assert load(merged)["sum_genweights"] == {"DATA_2018_EraA": 1000.0}
+
+
+@pytest.mark.parametrize("exclude, sumw", [
+    # without --exclude-samples the QCD mismatch stops the merge
+    (None, [{"DATA_2018_EraA": 600.0, "QCD_2018": 100}, {"DATA_2018_EraA": 400.0, "QCD_2018": 50.0}]),
+    # a mismatch in a dataset that is kept still stops it
+    (["QCD"], [{"DATA_2018_EraA": 600.0, "QCD_2018": 100.0}, {"DATA_2018_EraA": 400, "QCD_2018": 50.0}]),
+])
+def test_merge_exclude_samples_type_check_still_catches_kept_datasets(tmp_path, exclude, sumw):
+    import pocket_coffea.scripts.merge_outputs as mo
+
+    _write_mixed_jobs_dir(tmp_path, sumw)
+    with pytest.raises(TypeError, match="Type mismatch"):
+        mo.merge_outputs([], str(tmp_path / "merged.coffea"), jobs_config=str(tmp_path),
+                         exclude_samples=exclude, max_mem_gb=64)

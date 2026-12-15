@@ -1,5 +1,5 @@
 # HOW-TOs for common tasks
-:::{alert}
+:::{note}
 Page under construction! Come back for more common analysis steps recipes.
 :::
 

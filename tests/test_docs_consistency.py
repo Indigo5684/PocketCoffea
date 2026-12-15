@@ -337,3 +337,8 @@ def test_docs_heading_links_resolve():
             if anchor not in _heading_slugs(target):
                 broken.append(f"{path.name} -> {target}#{anchor}")
     assert broken == []
+
+
+def test_docs_use_only_known_admonitions():
+    unknown = [p.name for p in DOCS.glob("*.md") if re.search(r"^\s*:{3,}\{alert\}", p.read_text(), re.M)]
+    assert unknown == []

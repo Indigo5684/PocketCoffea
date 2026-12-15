@@ -493,7 +493,7 @@ In the configuration the categorization is split in:
 - **Preselections**:
      The preselection is a list of `Cut` object and **AND** between them is applied.
 
-     :::{alert}
+     :::{note}
      **N.B.**: The preselection cut is applied after objects preselections and cleaning. 
      :::
 
@@ -571,7 +571,7 @@ shifted-up pT is re-evaluated with the corrected pT and ends up in the right var
 uncalibrated events is what lets that downstream re-calibration apply cleanly — it does **not** make the skim
 immune to changes in the calibration configuration itself.
 
-:::{alert}
+:::{warning}
 **The skim is bound to the calibration set used to build it.** If you later change which calibrators are active, swap
 a JEC version, or add a systematic variation that wasn't in the dry-run loop, the OR-of-preselections that decided
 which events to keep is no longer guaranteed to be a superset of the new preselection — events you'd now want can be
@@ -682,7 +682,7 @@ physically correct behaviour for cross-section normalisation.
 - **Mind the skim looseness.** Even in `presel_any_variation` mode the explicit `skim` list is evaluated on raw NanoAOD
   *before* any object correction; it must remain loose under the systematic shifts that the preselection sees later.
 
-:::{alert}
+:::{warning}
 The skim is performed before the object calibration and preselection step. The analyzer must be careful to apply a
 loose enough skim that is invariant under the shape uncertainties applied later in the analysis. For example, the
 selection on the minimum number of jets should be loose enough to not be affected by jet energy scales, **which are

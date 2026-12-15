@@ -17,11 +17,11 @@ def register_configuration_dir(key: str, directory: str):
     This function registers a new resolved in the OmegaConf library
     to prepend the correct path in a configuration.
 
-    E.g.
-    ```
-    register_configuration_dir("config_dir","/test/analysis/config")
-    # now this is possible in the configuration yaml
-    ${config_dir:}/params/btagsf_calibration/test.yaml
+    E.g.::
+
+        register_configuration_dir("config_dir","/test/analysis/config")
+        # now this is possible in the configuration yaml
+        ${config_dir:}/params/btagsf_calibration/test.yaml
     '''
     _register_resolver(key, lambda: directory, replace=True)
 
@@ -192,7 +192,7 @@ def merge_parameters_from_string(conf: OmegaConf, *kargs: List, update=True):
     N.B: if you want to merge yaml files use `merge_parameters_from_files`.
 
     The parameters are loaded and merged in order.
-     If `update=True` the configurations are added on top of each other merging
+    If `update=True` the configurations are added on top of each other merging
     existing dictionaries and lists. If `update=False` pre-existing keys are
     re-assigned to the new dictionary or list present in the merged configurations.
 

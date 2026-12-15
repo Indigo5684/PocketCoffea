@@ -136,7 +136,7 @@ def get_JetVetoMap(name="JetVetoMaps", jet_collection="Jet", min_pt=15., max_abs
     applied on jets after the nominal JEC (https://cms-jme-jerc.docs.cern.ch/faq/, "Should the jet veto map be evaluated
     before or after nominal JEC?"); use it as a preselection (after the calibrators) with the
     calibrated standard AK4 collection to follow that. Minimal jet selection: https://cms-jme-jerc.docs.cern.ch/recommendations/jet-veto-maps/. The defaults reproduce the
-    previous behaviour (``Jet``, pT > 15 GeV, |eta| < 5.19, EM fraction < 0.9, tightLepVeto ID).
+    previous behaviour (``Jet``, pT > 15 GeV, ``|eta|`` < 5.19, EM fraction < 0.9, tightLepVeto ID).
     """
     return Cut(
         name=name, params={"jet_collection": jet_collection, "min_pt": min_pt, "max_abs_eta": max_abs_eta, "max_em_fraction": max_em_fraction}, function=get_JetVetoMap_Mask

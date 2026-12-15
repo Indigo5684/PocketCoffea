@@ -674,7 +674,7 @@ class METCalibrator(Calibrator):
 
     def calibrate(self, events, orig_colls, variation, already_applied_calibrators=None):
         '''
-        From `https://indico.cern.ch/event/1644923/contributions/6916115/attachments/3211593/5720863/260202_JMEGeneral_Type1METWithNano_Nurfikri.pdf'''
+        From https://indico.cern.ch/event/1644923/contributions/6916115/attachments/3211593/5720863/260202_JMEGeneral_Type1METWithNano_Nurfikri.pdf'''
         #load raw Met
         met_final = vector.zip({"rho": events[self.rawMet_branch]["pt"], 
                                 "phi": events[self.rawMet_branch]["phi"]})

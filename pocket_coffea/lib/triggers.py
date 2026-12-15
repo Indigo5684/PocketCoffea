@@ -81,7 +81,7 @@ def get_trigger_mask_byprimarydataset(events, trigger_dict, year, isMC, primaryD
     :param primaryDatasets: default None. Overwrite the configuration and applied the specified
                             list of primary dataset triggers both on MC and data
     :param invert: Invert the mask, returning which events do not path ANY of the triggers
-    :param trigger_prefix: Prefix of the triggers in the events, can be HLT_ or L1_
+    :param trigger_prefix: Prefix of the triggers in the events, can be ``HLT_`` or ``L1_``
     :returns: the events mask.
     '''
     cfg = trigger_dict[year]

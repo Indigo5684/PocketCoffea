@@ -8,6 +8,7 @@ from __future__ import annotations
 
 # Warning: do not change the path here. To use autodoc, you need to install the
 # package first.
+import datetime
 import os
 import shutil
 import sys
@@ -23,7 +24,7 @@ sys.path.append(str(BASEDIR / "pocket_coffea"))
 # -- Project information -----------------------------------------------------
 
 project = "PocketCoffea"
-copyright = "2024"
+copyright = f"2022-{datetime.date.today().year}"
 author = "Davide Valsecchi, Matteo Marchegiani"
 
 
@@ -84,7 +85,8 @@ html_theme = "sphinx_book_theme"
 
 html_title = f"{project}"
 
-html_baseurl = "https://PocketCoffea.readthedocs.io/en/stable/"
+# Read the Docs gives the canonical address of the version being built
+html_baseurl = os.environ.get("READTHEDOCS_CANONICAL_URL", "")
 
 html_theme_options = {
     "home_page_in_toc": True,
@@ -118,7 +120,32 @@ def run_apidoc(app):
         "-o", str(modules), str(package),
         # one-off script that reads a local file when imported
         str(package / "scripts" / "pileup_corrlib.py"),
+        # scripts that run when imported
+        str(package / "scripts" / "dataset" / "append_genweights.py"),
+        str(package / "scripts" / "dataset" / "append_parents.py"),
+        str(package / "scripts" / "plot" / "trigger_efficiency.py"),
+        # modules that import modules which no longer exist
+        str(package / "lib" / "reconstruction.py"),
+        str(package / "lib" / "weights" / "test_weights_mechanism.py"),
+        str(package / "workflows" / "sf_lepton_variations.py"),
     ])
+
+
+def drop_luigi_docstrings(app, what, name, obj, options, lines):
+    """Drop the luigi docstrings that the law tasks inherit.
+
+    Every task parameter would show the docstring of luigi's Parameter class, and
+    overrides of run/requires/output without a docstring show luigi's, which link
+    to labels of luigi's own documentation.
+    """
+    if not name.startswith("pocket_coffea.law_tasks."):
+        return
+    try:
+        import luigi
+    except ImportError:
+        return
+    if isinstance(obj, luigi.Parameter) or (callable(obj) and getattr(obj, "__doc__", "") is None):
+        lines.clear()
 
 
 def clean_up(app, exception):
@@ -133,6 +160,7 @@ def setup(app):
 
     # Generate the API reference
     app.connect("builder-inited", run_apidoc)
+    app.connect("autodoc-process-docstring", drop_luigi_docstrings)
 
     # Clean up the generated file
     app.connect("build-finished", clean_up)

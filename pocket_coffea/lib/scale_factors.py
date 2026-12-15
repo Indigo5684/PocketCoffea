@@ -566,9 +566,9 @@ def sf_ctag(params, jets, year, njets, variations=["central"]):
     https://cms-nanoaod-integration.web.cern.ch/commonJSONSFs/summaries/BTV_201X_UL_ctagging.html
     SFs are obtained per jet, then multiplied to obtain an overall weight per event.
     Note: this SF does not preserve the normalization of the MC samples!
-     One has to re-normalize the MC samples using the sf_ctag_calib() method.
-     The norm. calibration corrections are phase-space/analysis dependant.
-     Therefore one has to derive them for each analysis separately.
+    One has to re-normalize the MC samples using the sf_ctag_calib() method.
+    The norm. calibration corrections are phase-space/analysis dependant.
+    Therefore one has to derive them for each analysis separately.
     '''
     # print("Doing sf_ctag", year)
 

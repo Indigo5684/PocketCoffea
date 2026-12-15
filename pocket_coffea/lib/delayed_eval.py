@@ -7,6 +7,7 @@ class DelayedEvalBranchManager:
     Manage branches that are independent of shape systematics and should be
     computed only for events that pass final selections in any variation.
     Usage pattern:
+
       - Register branches with `register(name, compute_fn, default_value)`.
                 The `compute_fn(ev_subset)` must return a regular array (numpy/ak)
                 of shape `(len(ev_subset), ...)` with the branch values computed ON
@@ -73,6 +74,7 @@ class DelayedEvalBranchManager:
 
     def register(self, name, compute_fn, default_value=1.0):
         """Register a branch or a group of branches for delayed computation.
+
         - Single: name is a str and compute_fn returns an array of shape (N, ...).
         - Group: name is a list/tuple of names and compute_fn returns a dict {name: array}.
           For groups, default_value can be a scalar/array shared across all outputs or a

@@ -356,9 +356,12 @@ class MuonsRochesterCalibrator(Calibrator):
     """
     Applies Rochester momentum corrections to muon pT for Run 2 UL samples.
     Uses the official CMS RoccoR C++ code compiled as a shared library.
-    Data    → kScaleDT
-    MC      → kSpreadMC (gen-matched) or kSmearMC (no gen match)
-    Variations (MC only), chosen by `lepton_scale_factors.muon_sf.rochester.variations`:
+
+    - Data → kScaleDT
+    - MC → kSpreadMC (gen-matched) or kSmearMC (no gen match)
+
+    Variations (MC only), chosen by ``lepton_scale_factors.muon_sf.rochester.variations``:
+
     - "total":   muon_roccorUp/Down = pt * (SF ± err), err = official RoccoR total uncertainty
                  (RMS of the 100 stat replicas and the 4 syst sets in quadrature).
     - "sources": muon_roccor_{stat,Zpt,Ewk,deltaM,Ewk2}Up/Down = pt * (SF ± delta), one per

@@ -644,14 +644,15 @@ There is one subtle failure mode of the per-event `skimRescaleGenWeight` mechani
 silently under-counted whenever the skim is tight enough that some input chunks vanish entirely.
 
 To avoid this, `save_skimed_dataset_definition` writes the **authoritative pre-skim dataset-level totals** into the new
-dataset JSON's `metadata`:
+dataset JSON's `metadata` (the other metadata keys are left out here):
 
 ```json
-"metadata": {
-    ...,
-    "isSkim": "True",
-    "sum_genweights": 1.2345e+08,
-    "sum_signOf_genweights": 9.87e+06
+{
+    "metadata": {
+        "isSkim": "True",
+        "sum_genweights": 1.2345e+08,
+        "sum_signOf_genweights": 9.87e+06
+    }
 }
 ```
 

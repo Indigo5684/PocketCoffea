@@ -111,7 +111,7 @@ $> pocket-coffea run --cfg analysis_config.py -o output --executor dask@lxplus
 ```
 Have a look below for more details about the available executor setups.
 
-### Executors availability
+## Executors availability
 
 The `iterative` and `futures` executors are available everywhere as they run locally (single thread and multi-processing
 respectively).

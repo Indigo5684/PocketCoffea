@@ -1055,9 +1055,9 @@ However, this is not all. We also need to apply JEC and JER on the regressed jet
 
 ```yaml
 jets_calibration:
-  ...
+  # ...
   # set up collection, apply_pt_regr_MC and apply_pt_regr_Data fields
-  ...
+  # ...
 
   # Path to JERCS at CERN EOS:
   path_to_JERC_PNetReg: '/eos/cms/store/group/phys_jetmet/ExpJEC/json_files_Reg/'
@@ -1067,9 +1067,9 @@ jets_calibration:
     AK4PFPuppiPNetRegression:
       2022_preEE:
         json_path: "${jets_calibration.path_to_JERC_PNetReg}/Run3Summer22_22Sep2023/regJet_jerc.json.gz"
-	    jec_mc: Summer22_22Sep2023_V4_MC
-	    jec_data: Summer22_22Sep2023_V4_DATA
-	    jer: Summer22_22Sep2023_JRV1_MC
+        jec_mc: Summer22_22Sep2023_V4_MC
+        jec_data: Summer22_22Sep2023_V4_DATA
+        jer: Summer22_22Sep2023_JRV1_MC
         level: L1L2L3Res
 
   variations:

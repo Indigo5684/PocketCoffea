@@ -92,6 +92,8 @@ After the skimming phase, the framework applies object calibrations and handles 
     - **ElectronsScaleCalibrator**: Electron energy scale and smearing
     - **MuonsCalibrator**: Muon momentum scale and resolution
     - **METCalibrator**: Type-1 MET, after the jet and lepton calibrators
+    Further built-in calibrators, not in the default sequence: `JetsSoftdropMassCalibrator` (JEC of the AK8 softdrop
+    mass) and, for Run 2, `MuonsRochesterCalibrator` (in `pocket_coffea.lib.calibrators.legacy`).
     
 See the [Calibrators](./calibrators.md) page for detailed documentation on the calibration system.
 

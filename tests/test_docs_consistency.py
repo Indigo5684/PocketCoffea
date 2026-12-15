@@ -196,3 +196,13 @@ def test_met_recalibration_recipe_uses_the_keys_of_met_calibrator(default_parame
     assert "met_calibration" in block
     for year, cfg in block.met_calibration.items():
         assert set(cfg.keys()) <= set(default_parameters.met_calibration[year].keys())
+
+
+def test_configuration_page_lists_every_common_weight():
+    from pocket_coffea.lib.weights.common.common import common_weights
+
+    page = read_page("configuration.md")
+    start = page.index("The weights of `common_weights`")
+    section = page[start: page.index("### On-the-flight custom weights")]
+    documented = set(re.findall(r"\*\*(\w+)\*\*", section))
+    assert {w.name for w in common_weights} <= documented, {w.name for w in common_weights} - documented

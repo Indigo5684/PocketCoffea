@@ -812,17 +812,29 @@ ones are used by default. The user can add new weights classes in the configurat
 the `weights` configuration dictionary. The Weight classes implement a mechanism to check that the definition of the
 string is unique and that users cannot inadvertly overwrite already defined weights. 
 
-A list of available weights definition: 
+The weights of `common_weights` (`pocket_coffea.lib.weights.common.common`), the default set:
 - **genWeight**: MC generator weight
+- **signOf_genWeight**: the sign of the generator weight, to be used instead of `genWeight`. The histograms of a
+  sample weighted with it are divided by the sum of the signs (`sum_signOf_genweights`) instead of the sum of the
+  generator weights. Do not use both on the same sample.
 - **lumi**
 - **XS**: sample cross-section
 - **pileup**: pileup scale factor
-- **sf_ele_reco**, **sf_ele_id**: electron reconstruction and ID scalefactors. The working point is defined by the
+- **sf_ele_reco**, **sf_ele_id**, **sf_ele_promptMVA**, **sf_ele_trigger**: electron reconstruction, ID, promptMVA and
+  trigger scalefactors. The working point is defined by the
   [`lepton_scale_factors`](https://github.com/PocketCoffea/PocketCoffea/blob/main/pocket_coffea/parameters/lepton_scale_factors.yaml)
   key in the parameters (see [Parameters](./parameters.md) docs)
-- **sf_mu_id**, **sf_mu_iso**: muon id and isolation SF.
-- **sf_btag**: btagPOG shape scale factors
+- **sf_mu_id**, **sf_mu_iso**, **sf_mu_promptMVA**, **sf_mu_trigger**: muon ID, isolation, promptMVA and trigger SF.
+- **sf_pho_id**, **sf_pho_pxseed**: photon ID and pixel-seed veto SF.
+- **sf_btag**: btagPOG shape scale factors; **sf_btag_calib**: the correction of the normalisation change caused by
+  `sf_btag`, by number of jets and HT
+- **sf_ctag**, **sf_ctag_calib**: the same for c-tagging
 - **sf_jet_puId**:  jet puID SF
+- **sf_partonshower_isr**, **sf_partonshower_fsr**: parton-shower ISR and FSR weights (nominal 1, with Up/Down
+  variations from the `PSWeight` branch)
+
+`sf_L1prefiring` (L1 prefiring weight of Run 2) is defined in the same module but is not in `common_weights`: add it to
+`weights_classes` to use it.
 
 If a weight is requested in the configuration, but it doens't exist, the framework emits an error before running.
 

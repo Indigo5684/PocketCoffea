@@ -118,7 +118,7 @@ A switched-off `METCalibrator` does not keep the NanoAOD MET: it writes the raw 
 ### ElectronsScaleCalibrator
 - **Name**: `"electron_scale_and_smearing"`
 - **Purpose**: Applies electron energy scale (data) and resolution smearing (MC) corrections
-- **Collections**: `["Electron.pt", "Electron.pt_original"]`
+- **Collections**: `["Electron.pt", "Electron.pt_original", "Electron.energyErr"]`
 - **Variations**: `"ele_scaleUp/Down"`, `"ele_smearUp/Down"` (MC only)
 
 ### MuonsCalibrator

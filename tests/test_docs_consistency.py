@@ -216,3 +216,16 @@ def test_parameters_page_snippets_run(default_parameters):
     exec(f"defaults.get_default_parameters({get_call}\n)", {"defaults": defaults})
 
     exec(_code_block_after("parameters.md", "The most direct way to modify parameters"), {})
+
+
+def test_pinned_tag_example_output_and_override(default_parameters):
+    from omegaconf import OmegaConf
+
+    page = read_page("parameters.md")
+    shown = re.search(r"#   '2022_preEE': \{\n#     'file': '([^']+)'", page).group(1)
+    assert default_parameters.jet_scale_factors.btagSF["2022_preEE"].file == shown
+
+    override = OmegaConf.create(_yaml_block_after("parameters.md", "To use another tag for a pinned file"))
+    merged = OmegaConf.merge(default_parameters, override)
+    tag = re.search(r",(\d{4}-\d{2}-\d{2})\}", page[page.index("To use another tag for a pinned file"):]).group(1)
+    assert f"/{tag}/" in merged.jet_scale_factors.btagSF["2022_preEE"].file

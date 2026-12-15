@@ -101,24 +101,21 @@ default_parameters = defaults.get_default_parameters(
 )
 
 default_parameters.keys()
-# dict_keys(['pileupJSONfiles', 'event_flags', 'event_flags_data',
-#            'lumi', 'default_jets_calibration', 'jets_calibration',
-#            'jet_scale_factors', 'btagging', 'lepton_scale_factors',
-#            'systematic_variations'])
+# dict_keys(['default_nano_version', 'pileupJSONfiles', 'event_flags', 'event_flags_data',
+#            'lumi', 'default_jets_calibration', 'jets_calibration', 'jet_scale_factors',
+#            'met_calibration', 'btagging', 'lepton_scale_factors', 'photon_scale_factors',
+#            'MET_xy', 'systematic_variations', 'plotting_style'])
 
 default_parameters.jet_scale_factors.btagSF
+# The default b-tagging files pin their tag, so group_tags does not change them:
 # {
 #   '2022_preEE': {
-#     'file': '/cvmfs/cms-griddata.cern.ch/cat/metadata/BTV/Run3-22CDSep23-Summer22-NanoAODv12/latest/btagging.json.gz',
-#     'name': 'deepJet_shape'
+#     'file': '/cvmfs/cms-griddata.cern.ch/cat/metadata/BTV/Run3-22CDSep23-Summer22-NanoAODv12/2025-08-20/btagging.json.gz',
+#     'name': 'particleNet_shape'
 #   },
 #   '2022_postEE': {
-#     'file': '/cvmfs/cms-griddata.cern.ch/cat/metadata/BTV/Run3-22EFGSep23-Summer22EE-NanoAODv12/latest/btagging.json.gz',
-#     'name': 'deepJet_shape'
-#   },
-#   '2023_preBPix': {
-#     'file': '/cvmfs/cms-griddata.cern.ch/cat/metadata/BTV/Run3-23CSep23-Summer23-NanoAODv12/latest/btagging.json.gz',
-#     'name': 'deepJet_shape'
+#     'file': '/cvmfs/cms-griddata.cern.ch/cat/metadata/BTV/Run3-22EFGSep23-Summer22EE-NanoAODv12/2025-08-20/btagging.json.gz',
+#     'name': 'particleNet_shape'
 #   },
 #   ...
 # }
@@ -146,7 +143,28 @@ params = OmegaConf.merge(pileup, event_flags, lumi)
 ### Metadata files from correctionlib
 
 The metadata files stored on `cvmfs` are defined in the parameters files using an *OmegaConf Resolver*.  The format of the resolver is `${cvmfs:period,group,file,tag}`. 
-The default parameters resolve the location of the json files stored on cvfms by using the groups' tags passed as a dictionary to the `default.get_default_parameters()` function for each run period. If a group:period pair is not specified, the latest version is used. 
+A reference without a tag is resolved with the groups' tags passed as a dictionary to the `defaults.get_default_parameters()` function for each run period; if a group:period pair is not specified, the latest version is used.
+
+:::{important}
+Most references of the default parameters **pin a tag** (143 of the 175 `${cvmfs:...}` references at the time of
+writing), for example `${cvmfs:Run3-22CDSep23-Summer22-NanoAODv12,BTV,btagging.json.gz,2025-08-20}`. Passing
+`group_tags` does not change those files: it acts only on the references written without a tag, which in the defaults
+are the golden JSON files and part of the Run 2 references (some NanoAODv15 JME and EGM files, the NanoAODv9
+`muon_Z.json.gz`) and the 2024 electron file. To list them:
+
+```bash
+grep -n '${cvmfs:[^,}]*,[^,}]*,[^,}]*}' $(python -c "import pocket_coffea.parameters as p, os; print(os.path.dirname(p.__file__))")/*.yaml
+```
+
+To use another tag for a pinned file, override the key in your own parameters file, e.g.
+
+```yaml
+jet_scale_factors:
+  btagSF:
+    2022_preEE:
+      file: ${cvmfs:Run3-22CDSep23-Summer22-NanoAODv12,BTV,btagging.json.gz,2024-12-19}
+```
+:::
 
 The resolution of the cvmfs file path goes as following:
 - If a tag is not specified, it is setup when requesting the default parameters:

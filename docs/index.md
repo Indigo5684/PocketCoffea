@@ -42,6 +42,8 @@ datasets.md
 recipes.md
 law_tasks.md
 performance.md
+jerc_chain_comparison.md
 api.md
+contributing.md
 ```
 

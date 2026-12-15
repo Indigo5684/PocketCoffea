@@ -342,3 +342,17 @@ def test_docs_heading_links_resolve():
 def test_docs_use_only_known_admonitions():
     unknown = [p.name for p in DOCS.glob("*.md") if re.search(r"^\s*:{3,}\{alert\}", p.read_text(), re.M)]
     assert unknown == []
+
+
+def test_every_page_is_in_the_index_toctree():
+    toctree = re.search(r"```\{toctree\}(.*?)```", read_page("index.md"), re.S).group(1)
+    listed = set(re.findall(r"^([\w-]+\.md)$", toctree, re.M))
+    # contributing.md is copied from .github/CONTRIBUTING.md by conf.py during the build
+    pages = {p.name for p in DOCS.glob("*.md")} | {"contributing.md"}
+    assert pages - listed - {"index.md"} == set()
+
+
+def test_recipes_page_has_no_repeated_section():
+    headings = re.findall(r"^#{2,4} .+$", re.sub(r"```.*?```", "", read_page("recipes.md"), flags=re.S), re.M)
+    repeated = {h for h in headings if headings.count(h) > 1}
+    assert repeated == set()

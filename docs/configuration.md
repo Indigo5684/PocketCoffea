@@ -600,14 +600,6 @@ When not to use it:
 - Skim selection alone is already loose; the dry-run preselection just adds CPU for negligible event reduction.
 - The preselection depends on quantities that aren't yet computed in `define_common_variables_before_presel`.
 
-##### Stopping the run after the skim
-
-By default `save_skimmed_files` already short-circuits the rest of the processor — the chunk returns immediately after
-`export_skimmed_chunk()`. If you have a derived workflow that calls extra steps from `process_extra_after_skim` and you
-also want to bail out there in special debugging configurations, the workflow option `skip_processing_after_skim: True`
-is honoured: it makes the variation-aware branch exit right after writing the skim ROOT file. The default skim path
-already behaves this way; the option only matters when you wire it into your own subclass.
-
 #### Output structure & gen-weight rescaling
 
 The main `.coffea` output of a skim run keeps the usual `sum_genweights`, `cutflow` and dataset metadata and adds two

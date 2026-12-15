@@ -31,13 +31,13 @@ The base workflow is defined by the `BaseProcessorABC::process()` function. The 
 ### Initialization
 
 * **Load metadata**
-     Each chunk of a NanoAOD file is read by coffea along with its metadata, specified in the dataset configuration. This function reads the sample name, year and prepares several files and configurations for the processing: triggers, SF files, JEC files, the goldenJSON. 
+     Each chunk of a NanoAOD file is read by coffea along with its metadata, specified in the dataset configuration. The function `load_metadata()` reads the dataset and sample names, the year, the era, whether the chunk is simulation or data, whether it comes from a skim, and the NanoAOD version. 
 
 * **Load metadata extra**
       The use can add more metadata preparation by redefining the function `load_metadata_extra()` in the derived processor. 
 
-* **Initialize weights**
-     Compute the sum of the genWeights before any preselection and initialize the configuration of the weights for the sample type of the current chunk.
+* **Sum of the generator weights**
+     For simulation, the sum of the genWeights of the chunk is computed before the skim (`sum_genweights` in the output).
 
         
 ### Skimming of events
@@ -64,6 +64,11 @@ The first step in the processing reduces the number of events on which we need t
       are written. Use this when you want a single skim to already encode the analysis preselection in a way that
       survives every shape systematic. See [Configuration → Save skimmed NanoAOD](./configuration.md#save-skimmed-nanoaod)
       for the detailed mechanics, gen-weight rescaling, and downstream `isSkim` metadata.
+
+* **Weights, histograms and columns set-up**
+    After the skim (and only if the chunk is not exported as a skim), the processor creates the `WeightsManager`
+    (`define_weights()`), the histograms (`define_histograms()`) and the column accumulators
+    (`define_column_accumulators()`) of the chunk, once for all the variations.
 
 ### Object calibration and systematic variations
 
@@ -97,7 +102,7 @@ See the [Calibrators](./calibrators.md) page for detailed documentation on the c
        The user processor **must** define the method `count_objects()` to count the number of cleaned objects. The convention is to add to the `self.events` attribute branches called `self.events["n{collection}"]`.
 
 * **Define variables for event preselection**
-       The user can define the function `define_common_variables_before_presel()` to compute quantities needed for the event preselection. We suggest to reduce at the minimum the amount of computation in this step, since these variables are computed on all the events passing the skim: it is better to postpone heavy processing after the events preselection. 
+       The user can define the function `define_common_variables_before_presel(variation)` to compute quantities needed for the event preselection. We suggest to reduce at the minimum the amount of computation in this step, since these variables are computed on all the events passing the skim: it is better to postpone heavy processing after the events preselection. 
 
 * **Extra processing before event preselection**
        The user can define the function `process_extra_before_presel(variation)` to add any further processing before events preselection.
@@ -127,7 +132,7 @@ See the [Calibrators](./calibrators.md) page for detailed documentation on the c
      Moreover the user can directly manipolate the HistManager object before the filling by redefining the `define_histograms_extra()` function.
 
 * **Histograms filling**
-      The function `fill_histogram()` is than called to automatically fill all the requested histogram from the configuration. The used can redefine the function `fill_histograms_extra()` to handle the filling of custom histograms, or special cases not handled automatically by the `HistManager`.
+      The function `fill_histograms(variation)` is than called to automatically fill all the requested histogram from the configuration. The used can redefine the function `fill_histograms_extra()` to handle the filling of custom histograms, or special cases not handled automatically by the `HistManager`.
 
 ## Processor output
 
@@ -138,7 +143,7 @@ processed datasets are also included in the final output. Please refer to [Outpu
 output format.
 
 * **Postprocessing**
-        At the end of the processing of all the chunks the `postprocess()` function, defined in the base processor is called. This function rescale the total weights of the MC histograms to normalize them w.r.t the sum of the genweights. The `scale_genweight` factor is also saved in the output. Doing so, the overall scale of the MC histograms is always correct, also if the processor is run on a partial dataset.
+        At the end of the processing of all the chunks the `postprocess()` function, defined in the base processor is called. This function rescale the total weights of the MC histograms to normalize them w.r.t the sum of the genweights. The sum of the generator weights of each dataset is also saved in the output, under `sum_genweights`. Doing so, the overall scale of the MC histograms is always correct, also if the processor is run on a partial dataset.
         
 
 ## Filtering
@@ -169,7 +174,7 @@ We have three steps of "filtering" events in the base workflow
 ## Cut object
 
 In Coffea, cuts are encoded as boolean masks on the `events` awkward array. The boolean masks can be stored in a
-[PackedSelector](https://coffeateam.github.io/coffea/notebooks/accumulators.html#PackedSelection) object from coffea,
+[PackedSelection](https://coffeateam.github.io/coffea/notebooks/accumulators.html#PackedSelection) object from coffea,
 which can store different masks and perform the **AND** of them efficiently.
 
 In PocketCoffea a small layer is defined to handle as **a single object both the cutting function and its parameters**. This is
@@ -346,7 +351,7 @@ out["sumw"] = {"baseline": {"DYJetsToLL_M-50_2018": {"DYJetsToLL": 44614145.4945
 ### Total sum of genweights
 
 The key `sum_genweights` contians the total sum of the generator weights for each dataset. This is used in the base processor
-`postprocessing()` function to rescale automatically all the histograms and `sumw`. It is also kept in the output for
+`postprocess()` function to rescale automatically all the histograms and `sumw`. It is also kept in the output for
 later uses.
   
 ```python

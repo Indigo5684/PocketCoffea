@@ -144,6 +144,31 @@ lepton_scale_factors:
 
 `default_calibrators_sequence` runs these in the order `[JetsCalibrator, HEM2018Calibrator, ElectronsScaleCalibrator, MuonsCalibrator, METCalibrator]` (`JetsSoftdropMassCalibrator` and `MuonsRochesterCalibrator` are not included).
 
+### Lepton calibrators by year
+
+The lepton calibrators are switched on or off per year in the parameters. A switched-off calibrator changes nothing and
+declares no variations. The defaults are:
+
+| Calibrator | Switch (`lepton_scale_factors.…`) | Run 2, NanoAODv9 (`2016_PreVFP` … `2018`) | Run 2, NanoAODv15 (`…_v15`) | Run 3 (`2022_preEE` … `2026`) |
+|---|---|---|---|---|
+| `ElectronsScaleCalibrator` | `electron_sf.scale_and_smearing.apply` | off | on | on |
+| `MuonsCalibrator` | `muon_sf.scale_and_resolution.apply` | off | off | on |
+| `MuonsRochesterCalibrator` | `muon_sf.rochester.apply` | on | on | off |
+
+`MuonsRochesterCalibrator` is not in `default_calibrators_sequence`, so with the default sequence Run 2 muons get no
+momentum correction at all. A Run 2 analysis that needs one adds the Rochester calibrator to its sequence, before
+`METCalibrator`:
+
+```python
+from pocket_coffea.lib.calibrators.common import (
+    JetsCalibrator, HEM2018Calibrator, ElectronsScaleCalibrator, METCalibrator,
+)
+from pocket_coffea.lib.calibrators.legacy.legacy_calibrators import MuonsRochesterCalibrator
+
+calibrators = [JetsCalibrator, HEM2018Calibrator, ElectronsScaleCalibrator,
+               MuonsRochesterCalibrator, METCalibrator]
+```
+
 ## Configuration
 
 ### Basic Setup

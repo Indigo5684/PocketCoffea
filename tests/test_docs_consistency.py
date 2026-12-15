@@ -27,3 +27,29 @@ def test_documented_default_calibrator_sequence_matches_code():
     conf = read_page("configuration.md")
     block = re.search(r"default_calibrators_sequence = \[(.*?)\]", conf, re.S)
     assert [n.strip() for n in block.group(1).split(",") if n.strip()] == names
+
+
+def _year_group(year):
+    if year.startswith("20") and int(year[:4]) >= 2022:
+        return "run3"
+    return "v15" if year.endswith("_v15") else "v9"
+
+
+def test_lepton_calibrator_year_table_matches_parameters():
+    import yaml
+
+    params = yaml.safe_load(
+        (DOCS.parent / "pocket_coffea/parameters/lepton_scale_factors.yaml").read_text()
+    )["lepton_scale_factors"]
+    switches = {
+        "ElectronsScaleCalibrator": params["electron_sf"]["scale_and_smearing"]["apply"],
+        "MuonsCalibrator": params["muon_sf"]["scale_and_resolution"]["apply"],
+        "MuonsRochesterCalibrator": params["muon_sf"]["rochester"]["apply"],
+    }
+    page = read_page("calibrators.md")
+    for calibrator, apply in switches.items():
+        row = re.search(rf"^\| `{calibrator}` \|[^|]*\|([^|]*)\|([^|]*)\|([^|]*)\|$", page, re.M)
+        assert row, f"no row for {calibrator}"
+        documented = dict(zip(["v9", "v15", "run3"], [c.strip() for c in row.groups()]))
+        for year, on in apply.items():
+            assert documented[_year_group(year)] == ("on" if on else "off"), (calibrator, year)

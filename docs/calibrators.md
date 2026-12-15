@@ -102,6 +102,12 @@ PocketCoffea provides several ready-to-use calibrators in `pocket_coffea.lib.cal
 - **Collections**: `["MET.pt", "MET.phi"]` or `["PuppiMET.pt", "PuppiMET.phi"]`, depending on `met_calibration.MET_collection`
 - **Variations**: `"unclust_EnUp"`, `"unclust_EnDown"` (unclustered energy variations)
 - **Dependencies**: Must run after `JetsCalibrator`, and after any electron/muon calibrators whose corrections should be propagated to the MET (it compares the original and calibrated `Electron.pt`/`Muon.pt` to do so)
+- **Switches** in `met_calibration.<year>`: `apply_MC` and `apply_data` turn the Type-1 recomputation on for simulation and for data. In the default parameters `apply_MC` is `True` for every year, and `apply_data` is `False` for the Run 2 years (2016 to 2018, NanoAODv9 and v15) and `True` for Run 3.
+
+:::{warning}
+A switched-off `METCalibrator` does not keep the NanoAOD MET: it writes the raw MET (`RawMET_collection`) to the MET collection, without any Type-1 correction. With the default parameters, Run 2 data therefore get the raw MET while Run 2 simulation gets the recomputed Type-1 MET. For Run 2, set `apply_data: True` for your years, or leave `METCalibrator` out of the sequence to keep the NanoAOD Type-1 MET in both data and simulation.
+:::
+
 - **Optional settings** in `met_calibration.<year>` (the defaults keep the previous behaviour):
   - `Jet_collection`: the jet collection propagated to the MET. An analysis that rewrites `Jet` (for example with a regression) can calibrate a copy of the standard AK4 jets with the standard JEC and point the MET to it (the Type-1 MET is built from the standard AK4 jets with the recommended JEC: [JMAR MET corrections](https://cms-jme-jmar.docs.cern.ch/recommendations/met/corrections/)).
   - `max_abs_eta` (default: no cut): only jets with |η| below this value enter the Type-1 sum, in both the jet collection and `CorrT1METJet`. The JERC Type-1 recipe uses 5.2 ([Type-1 MET worked example](https://cms-jme-jerc.docs.cern.ch/tex/Type1MET.pdf), section 1.4).

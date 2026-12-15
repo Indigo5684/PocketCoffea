@@ -260,15 +260,11 @@ helps removing a lot of repetition and boilerplate metadata.
 ```yaml
 # Default jets calibration for the user used by the processor
 jets_calibration:
-  factory_file: "./jets_calibrator_JES_JER_Syst.pkl.gz"
   jet_types:
-    AK4PFchs: "${default_jets_calibration.factory_configuration.AK4PFchs.JES_JER_Syst}" 
-    AK8PFPuppi: "${default_jets_calibration.factory_configuration.AK8PFPuppi.JES_JER_Syst}"
-  collection:  # this is needed to know which collection is corrected with which jet factory
-    AK4PFchs: "Jet"
-    AK8PFPuppi: "FatJet"
-  jec_name_map: "${default_jets_calibration.jec_name_map}"
-
+    AK4PFchs: "${default_jets_calibration.factory_config_clib.AK4PFchs}"
+    AK4PFPuppi: "${default_jets_calibration.factory_config_clib.AK4PFPuppi}"
+  # only the total JES uncertainty and the JER, for every jet type and year
+  variations: "${default_jets_calibration.variations.total_variation}"
 ```
 
 

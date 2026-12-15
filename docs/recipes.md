@@ -1070,9 +1070,9 @@ The user can also enable only some of the variations for different data taking p
 
 ```yaml
 jets_calibration:
-  variations:
-    2022_preEE:
-      AK4PFPuppi:
+  variations:            # jet type first, then year
+    AK4PFPuppi:
+      2022_preEE:
         - JES_Total  # Only total JES uncertainty
         - JER        # JER variations
 ```

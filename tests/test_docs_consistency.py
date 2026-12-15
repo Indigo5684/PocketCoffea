@@ -146,3 +146,44 @@ def test_shape_variation_examples_use_calibrator_names():
             found += re.findall(r'"(\w+)"', lst)
     assert found, "no shape-variation example found"
     assert set(found) <= names, set(found) - names
+
+
+def _yaml_block_after(page, marker):
+    text = read_page(page)
+    start = text.index(marker)
+    return re.search(r"```yaml[ \t]*\n(.*?)```", text[start:], re.S).group(1)
+
+
+@pytest.fixture(scope="module")
+def default_parameters():
+    from pocket_coffea.parameters import defaults
+
+    try:
+        return defaults.get_default_parameters()
+    except FileNotFoundError as err:  # the defaults read /cvmfs/cms-griddata.cern.ch
+        pytest.skip(f"default parameters not available: {err}")
+
+
+@pytest.mark.parametrize("page, marker", [
+    ("recipes.md", "The user can also enable only some of the variations"),
+    ("calibrators.md", "Example for jet calibration:"),
+])
+def test_jet_variation_yaml_examples_follow_jet_type_then_year(default_parameters, page, marker):
+    from omegaconf import OmegaConf
+
+    block = OmegaConf.create(_yaml_block_after(page, marker))
+    variations = block.jets_calibration.variations
+    merged = OmegaConf.merge(default_parameters, {"jets_calibration": {"variations": variations}})
+    jet_types = set(default_parameters.jets_calibration.jet_types.keys())
+    assert set(merged.jets_calibration.variations.keys()) <= jet_types
+    for jet_type, by_year in variations.items():
+        for year, names in by_year.items():
+            assert list(merged.jets_calibration.variations[jet_type][year]) == list(names)
+
+
+def test_parameters_cross_reference_example_resolves(default_parameters):
+    from omegaconf import OmegaConf
+
+    block = OmegaConf.create(_yaml_block_after("parameters.md", "helps removing a lot of repetition"))
+    merged = OmegaConf.merge(default_parameters, block)
+    OmegaConf.to_container(merged.jets_calibration, resolve=True)

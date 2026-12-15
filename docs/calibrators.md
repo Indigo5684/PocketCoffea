@@ -78,7 +78,7 @@ PocketCoffea provides several ready-to-use calibrators in `pocket_coffea.lib.cal
 - **Name**: `"jet_calibration"`
 - **Purpose**: Applies Jet Energy Corrections (JEC) and Jet Energy Resolution (JER) smearing. If pT regression is requested for a jet type (`apply_pt_regr_MC`/`apply_pt_regr_Data`), it is applied first, before the JEC.
 - **Collections**: Configurable. Every jet collection listed in `jets_calibration.collection[year]` (e.g. `Jet`, `FatJet`) that has `apply_jec_MC`/`apply_jec_Data` enabled for its jet type is calibrated.
-- **Variations**: One `"{jet_type}_{source}Up"` / `"{jet_type}_{source}Down"` pair per entry configured in `jets_calibration.variations[jet_type][year]` (e.g. `"AK4PFchs_jecUp"`, `"AK4PFchs_jerDown"`).
+- **Variations**: One `"{jet_type}_{source}Up"` / `"{jet_type}_{source}Down"` pair per entry configured in `jets_calibration.variations[jet_type][year]` (e.g. `"AK4PFchs_JES_TotalUp"`, `"AK4PFchs_JERDown"`).
 - **Stored factors**: the corrected jets carry `jec_factor` (total JEC factor, pt / pt_raw before the smearing) and `jer_factor` (JER smearing factor, 1 for data or without JER), so that `pt = pt_raw * jec_factor * jer_factor`.
 - **Options**: the JEC can be applied [by level](#jec-applied-by-level) instead of with the compound correction, and each of the [Run3 jets mitigations](#run3-jets-mitigations) can be switched on separately.
 
@@ -224,13 +224,13 @@ Calibrators read their configuration from the parameters system. Example for jet
 # params/jets_calibration.yaml
 jets_calibration:
   collection:
-    2022:
+    2022_preEE:
       AK4PFchs: "Jet"
       AK8PFPuppi: "FatJet"
 
   jet_types:
     AK4PFchs:
-        2016_PreVFP:
+      2016_PreVFP:
         json_path: ${cvmfs:Run2-2016preVFP-UL-NanoAODv9,JME,jet_jerc.json.gz}
         jec_mc: Summer19UL16APV_V7_MC
         jec_data:
@@ -241,23 +241,25 @@ jets_calibration:
           F: Summer19UL16APV_RunEF_V7_DATA
         jer: Summer20UL16APV_JRV3_MC
         level: L1L2L3Res
-    ... 
+      # ... other years and jet types
 
 
   apply_jec_MC:
-    2022:
+    2022_preEE:
       AK4PFchs: true
       AK8PFPuppi: true
 
   apply_jec_Data:
-    2022:
+    2022_preEE:
       AK4PFchs: true
       AK8PFPuppi: false
 
+  # variations are keyed by jet type, then year (unlike collection and apply_jec_*)
   variations:
-    2022:
-      AK4PFchs: ["jec", "jer"]
-      AK8PFPuppi: ["jec"]
+    AK4PFchs:
+      2022_preEE: ["JES_Total", "JER"]
+    AK8PFPuppi:
+      2022_preEE: ["JES_Total"]
 ```
 
 ### JEC applied by level
@@ -555,10 +557,10 @@ class AdvancedCalibrator(Calibrator):
 
 ### Variation Naming Convention
 
-Systematic variations should follow the pattern: `"{source}Up"` / `"{source}Down"` where `source` describes the uncertainty source (e.g., "AK4PFchs_jec", "AK4PFchs_jer", "ele_scale").
+Systematic variations should follow the pattern: `"{source}Up"` / `"{source}Down"` where `source` describes the uncertainty source (e.g., "AK4PFchs_JES_Total", "AK4PFchs_JER", "ele_scale").
 
 Examples:
-- `"AK4PFchs_jecUp"`, `"AK4PFchs_jerDown"` (from `JetsCalibrator`)
+- `"AK4PFchs_JES_TotalUp"`, `"AK4PFchs_JERDown"` (from `JetsCalibrator`)
 - `"ele_scaleUp"`, `"ele_scaleDown"` (from `ElectronsScaleCalibrator`)
 
 ### Configuration in Analysis

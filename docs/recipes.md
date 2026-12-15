@@ -1094,15 +1094,22 @@ This will create variation with the name `AK4Jet_{variation}_[up|down]` that mer
 ToDo: better describe how this merging is done. What if AK4PFPuppi and AK4PFPuppiCustom have different up_variation for example.
 
 #### MET Recalibration
-Configure MET corrections that propagate jet calibration changes:
+The Type-1 MET recomputed by `METCalibrator`, which propagates the jet calibration changes, is configured per year in
+`met_calibration`:
 
 ```yaml
-  rescale_MET_config:
-    2022_preEE:
-      apply: True
-      MET_collection: "PuppiMET"
-      Jet_collection: "Jet"
+met_calibration:
+  2022_preEE:
+    apply_MC: True                       # recompute the Type-1 MET in simulation
+    apply_data: True                     # ... and in data
+    RawMET_collection: "RawPuppiMET"
+    MET_collection: "PuppiMET"           # collection overwritten with the result
+    CorrT1METJet_collection: "CorrT1METJet"
+    Jet_collection: "Jet"                # calibrated jets propagated to the MET
 ```
+
+See the `METCalibrator` section of the [Calibrators](./calibrators.md) page for the optional settings and for what
+happens when `apply_MC`/`apply_data` is `False`.
 
 #### Usage in Analysis
 

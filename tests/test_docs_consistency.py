@@ -187,3 +187,12 @@ def test_parameters_cross_reference_example_resolves(default_parameters):
     block = OmegaConf.create(_yaml_block_after("parameters.md", "helps removing a lot of repetition"))
     merged = OmegaConf.merge(default_parameters, block)
     OmegaConf.to_container(merged.jets_calibration, resolve=True)
+
+
+def test_met_recalibration_recipe_uses_the_keys_of_met_calibrator(default_parameters):
+    from omegaconf import OmegaConf
+
+    block = OmegaConf.create(_yaml_block_after("recipes.md", "#### MET Recalibration"))
+    assert "met_calibration" in block
+    for year, cfg in block.met_calibration.items():
+        assert set(cfg.keys()) <= set(default_parameters.met_calibration[year].keys())

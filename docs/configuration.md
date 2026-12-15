@@ -342,7 +342,16 @@ cfg = Configurator(
 ```
 
 - `workflow` key specifies directly the class to use.
-- `workflow_options`: dictionary with additional options for specific processors (user defined)
+- `workflow_options`: dictionary of options passed to the processor (`self.workflow_options`). A derived processor can
+  read its own keys from it; the base processor reads the following ones:
+
+| Key | Default | Effect |
+|-----|---------|--------|
+| `skim_mode` | `"skim"` | Which events a skim run writes, `"skim"` or `"presel_any_variation"` (see [Save skimmed NanoAOD](#save-skimmed-nanoaod)). |
+| `skim_skip_existing` | `False` | Skip a chunk whose skimmed output file already exists and is readable (see [Save skimmed NanoAOD](#save-skimmed-nanoaod)). |
+| `dump_columns_as_arrays_per_chunk` | not set | Directory where the columns are written as one parquet file per chunk instead of being accumulated in the output (see [Columns output](#columns-output)). |
+| `debug_calibrators` | `False` | Passed as `debug` to the `CalibratorsManager` calibration loop, which then prints, for each variation, each calibrator applied and the collections it returns. |
+| `donotscale_sumgenweights` | `False` | If `True`, `postprocess` does **not** divide the histograms and `sumw` of simulated samples by the sum of the generator weights: the outputs keep the raw weighted sums, and the normalisation must be done afterwards. |
 
   
 ## Calibrators

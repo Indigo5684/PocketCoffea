@@ -117,3 +117,12 @@ def test_categorization_snippets_build_selections():
         local = dict(namespace)
         exec("\n".join(line[4:] for line in code.splitlines()), local)
         assert isinstance(local["categories"], cls)
+
+
+def test_workflow_options_table_lists_the_keys_the_base_processor_reads():
+    source = (DOCS.parent / "pocket_coffea/workflows/base.py").read_text()
+    read_keys = set(re.findall(r"workflow_options(?:\.get\(|\[)[\"'](\w+)[\"']", source))
+    page = read_page("configuration.md")
+    documented = set(re.findall(r"^\| `(\w+)` \| [^|]+ \| [^|]+ \|$", page, re.M))
+    assert read_keys, "no workflow option found in base.py"
+    assert read_keys <= documented, read_keys - documented

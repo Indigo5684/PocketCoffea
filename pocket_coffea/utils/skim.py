@@ -44,6 +44,17 @@ def uproot_writeable(events):
     return out
 
 
+def write_events_tree(fout, events, treename="Events"):
+    """Write the ROOT-writable columns of ``events`` to ``fout`` as a NanoAOD-like TTree.
+
+    Uses ``mktree`` with the data rather than ``fout[treename] = ...``: with uproot 5
+    the assignment writes a jagged record as one structured branch (``Jet``,
+    ``Jet.pt``, ...), which NanoAODSchema does not read back as a collection, while
+    ``mktree`` keeps the flat NanoAOD layout (``nJet``, ``Jet_pt``, ...).
+    """
+    return fout.mktree(treename, uproot_writeable(events))
+
+
 def copy_file(
     fname: str,
     localdir: str,

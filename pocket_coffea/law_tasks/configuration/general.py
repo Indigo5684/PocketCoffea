@@ -11,16 +11,18 @@ class baseconfig(luigi.Config):
         description="Config file with parameters specific to the current run",
         default=os.path.join(os.getcwd(), "config.py"),
     )
-    # output_dir = luigi.Parameter(
-    #     description="Output directory for the coffea processor and plots",
-    #     default=os.path.join(os.getcwd(), "output"),
-    # )
+
+
+class transferconfig(luigi.Config):
+    """Config class for transfer to wlcg."""
+
+    transfer = luigi.BoolParameter(description="Transfer output to WLCG", default=False)
 
 
 class datasetconfig(luigi.Config):
     """Paramters for dataset creation"""
 
-    dataset_definition = luigi.Parameter(
+    dataset_definition = law.CSVParameter(
         description="json file containing the datasets definitions (wildcard supported)",
         default=os.path.join(os.getcwd(), "datasets", "datasets_definitions.json"),
     )
@@ -74,6 +76,10 @@ class datasetconfig(luigi.Config):
         description="Sort replicas (default: 'geoip')",
         default="geoip",
     )
+    prioritylist_sites = law.CSVParameter(
+        description="List of priorities to sort sites (requires sort-replicas: priority)",
+        default=(),
+    )
 
 
 class runnerconfig(luigi.Config):
@@ -98,6 +104,9 @@ class runnerconfig(luigi.Config):
     process_separately = luigi.BoolParameter(
         description="Process each dataset separately", default=False
     )
+    skip_bad_files = luigi.BoolParameter(
+        description="Skip bad files during processing", default=None
+    )
 
 
 class datacardconfig(luigi.Config):
@@ -107,9 +116,7 @@ class datacardconfig(luigi.Config):
     shapes_name = luigi.Parameter(
         default="shapes.root", description="Name of the shapes file"
     )
-    datacard_dir = luigi.Parameter(
-        default="datacards", description="Output folder for datacards"
-    )
-    transfer = luigi.BoolParameter(
-        default=False, description="Transfer datacards to EOS"
-    )
+    stat_config = luigi.Parameter(description="Path to the stat config file")
+    variable = luigi.Parameter(description="Variable to produce datacard for")
+    category = luigi.Parameter(description="Category to produce datacard for")
+    years = law.CSVParameter(description="Years to produce datacard for")

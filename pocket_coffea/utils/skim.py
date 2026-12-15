@@ -1,4 +1,5 @@
 import os
+import logging
 import pathlib
 import shutil
 import json
@@ -24,13 +25,20 @@ def uproot_writeable(events):
     out = {}
     for bname in events.fields:
         if events[bname].fields:
-            out[bname] = ak.zip(
-                {
-                    n: ak.to_packed(ak.without_parameters(events[bname][n]))
-                    for n in events[bname].fields
-                    if is_rootcompat(events[bname][n])
-                }
-            )
+            b = {
+                n: ak.to_packed(ak.without_parameters(events[bname][n]))
+                for n in events[bname].fields
+                if is_rootcompat(events[bname][n])
+            }
+            if not b:
+                # A collection whose fields are all option/union typed (e.g. a
+                # derived collection built with ak.mask/pad_none/concatenate)
+                # has no ROOT-writable content, and ak.zip({}) raises IndexError.
+                logging.warning(
+                    f"uproot_writeable: skipping branch '{bname}': no ROOT-compatible field"
+                )
+                continue
+            out[bname] = ak.zip(b)
         else:
             out[bname] = ak.to_packed(ak.without_parameters(events[bname]))
     return out
@@ -63,7 +71,7 @@ def copy_file(
     )
     merged_subdirs = "/".join(subdirs) if xrootd else os.path.sep.join(subdirs)
     destination = (
-        location + merged_subdirs + f"/{fname}"
+        f"{location}/" + merged_subdirs + f"/{fname}"
         if xrootd
         else os.path.join(location, os.path.join(merged_subdirs, fname))
     )
@@ -85,19 +93,115 @@ def copy_file(
     pathlib.Path(local_file).unlink()
 
 
+def read_skimmed_file(path: str, isMC: bool):
+    '''Return (num_entries, sum of genWeight or None) of the Events tree at
+    `path` (local or root://). A file shorter than the end recorded in its
+    ROOT header (fEND) is a truncated copy. Any error (missing, truncated or
+    corrupted file) returns None so that the caller reprocesses the chunk.
+    The sum is ak.sum of genWeight, as export_skimmed_chunk computes it, so
+    it has the same type (float32 for NanoAOD): merge-outputs refuses to
+    merge outputs whose sum_genweights_skimmed types differ.'''
+    import uproot
+    try:
+        with uproot.open(path) as f:
+            if f.file.source.num_bytes < f.file.fEND:
+                raise OSError(f"truncated: {f.file.source.num_bytes} < fEND={f.file.fEND} bytes")
+            tree = f["Events"]
+            sumw = ak.sum(tree["genWeight"].array()) if isMC else None
+            return tree.num_entries, sumw
+    except Exception as err:
+        logging.info(f"read_skimmed_file: cannot read {path}: {err}")
+        return None
 
-def save_skimed_dataset_definition(processing_out, fileout, check_initial_events=True):
+
+def apply_skim_sumgenweights_override(accumulator, filesets):
+    '''Override `accumulator['sum_genweights']` and
+    `accumulator['sum_signOf_genweights']` from the authoritative dataset-level
+    totals embedded in the dataset metadata at skim time.
+
+    Background: when a skim drops every event of an input chunk, that chunk's
+    contribution to the original sum_genweight is lost from the per-chunk
+    reconstruction in `BaseProcessorABC.process` (the
+    ``sum(skimRescaleGenWeight * genWeight)`` line that runs only on surviving
+    events), because no ROOT file is written for the empty chunk. To recover it,
+    the skim job persists the **pre-skim** dataset-level total into the new
+    dataset JSON via `save_skimed_dataset_definition`; we read it back here and
+    replace the (possibly under-counted) reconstructed total before
+    `rescale_sumgenweights` runs.
+
+    No-op when the dataset is not flagged `isSkim` or when the metadata
+    doesn't carry the new fields — older skim outputs continue to use the
+    per-chunk reconstruction.
+
+    Returns the list of datasets whose totals were overridden, for logging.
+    Kept dependency-free (stdlib only) so it can be unit-tested without the
+    heavy executor / omegaconf stack.
+    '''
+    overridden = []
+    sum_gw = accumulator.get("sum_genweights", {})
+    sum_signof = accumulator.get("sum_signOf_genweights", {})
+    for dataset in list(sum_gw.keys()):
+        if dataset not in filesets:
+            continue
+        meta = filesets[dataset].get("metadata", {})
+        if meta.get("isSkim") not in (True, "True", "true"):
+            continue
+        changed = False
+        if "sum_genweights" in meta:
+            sum_gw[dataset] = float(meta["sum_genweights"])
+            changed = True
+        if "sum_signOf_genweights" in meta and dataset in sum_signof:
+            sum_signof[dataset] = float(meta["sum_signOf_genweights"])
+            changed = True
+        if changed:
+            overridden.append(dataset)
+    return overridden
+
+
+def save_skimed_dataset_definition(processing_out, fileout, check_initial_events=True,
+                                   skip_initial_events_check_datasets=None):
+    '''Build the skimmed dataset JSON from a (merged) processing output.
+
+    By default the number of initial events in the dataset metadata must match
+    the ``cutflow["initial"]`` count for every dataset, otherwise an exception
+    is raised (some input chunk was lost). ``skip_initial_events_check_datasets``
+    is a list of dataset names for which this mismatch is tolerated: a warning is
+    printed instead of raising, which is useful when a corrupted input file had
+    to be skipped on purpose. ``check_initial_events=False`` disables the check
+    entirely for all datasets.
+    '''
+    skip_initial_events_check_datasets = set(skip_initial_events_check_datasets or [])
     datasets_info = {}
     datasets_metadata = processing_out["datasets_metadata"]["by_dataset"]
+    # Pre-skim totals computed in BaseProcessorABC.process() *before* the skim mask, so
+    # they correctly include every input chunk — including the ones whose events were
+    # entirely cut by the skim and produced no ROOT file. Carrying these into the new
+    # dataset metadata lets the downstream postprocess recover correct cross-section
+    # normalisation even when some input chunks are dropped entirely.
+    sum_genweights_total = processing_out.get("sum_genweights", {})
+    sum_signOf_genweights_total = processing_out.get("sum_signOf_genweights", {})
     # Now add the files
+    inconsistent = []
     for key in datasets_metadata.keys():
         # We first check that the total number of initial events
         # corresponds to the initial number of the events in the metadata
         # to check if we are not missing any event
-        if check_initial_events and  int(datasets_metadata[key]["nevents"]) != processing_out["cutflow"]["initial"][key]:
-            print(f"ERROR: The number of initial events in the metadata is different from the number of initial events in the cutflow for dataset {key}")
-            raise Exception("Inconsistent number of initial events in the output of the skimming processing")
-            
+        nmeta = int(datasets_metadata[key]["nevents"])
+        ncutflow = processing_out["cutflow"]["initial"][key]
+        if check_initial_events and nmeta != ncutflow:
+            msg = f"{key}: metadata nevents={nmeta}, cutflow initial={ncutflow}, missing={nmeta - ncutflow} ({(nmeta - ncutflow) / nmeta * 100:.3f}%)"
+            if key in skip_initial_events_check_datasets:
+                print(f"WARNING: Inconsistent number of initial events, but the check was explicitly skipped for it. {msg}")
+            else:
+                print(f"ERROR: Inconsistent number of initial events. {msg}")
+                inconsistent.append(key)
+
+        if key in inconsistent:
+            continue
+        if key not in processing_out["skimmed_files"]:
+            # No chunk of this dataset passed the skim: no files to list
+            print(f"WARNING: dataset {key} has 0 skimmed events, it is not written to {fileout}")
+            continue
         # Count the remaining events
         datasets_info[key] =  {
             "metadata": datasets_metadata[key],
@@ -108,8 +212,17 @@ def save_skimed_dataset_definition(processing_out, fileout, check_initial_events
         skim_efficiency = processing_out["cutflow"]["skim"][key] / processing_out["cutflow"]["initial"][key]
         datasets_info[key]["metadata"]["skim_efficiency"] = str(skim_efficiency)
 
-      
-        
+        # Authoritative pre-skim totals — survive zero-event chunks because they were
+        # accumulated before the skim mask in base.py::process().
+        if key in sum_genweights_total:
+            datasets_info[key]["metadata"]["sum_genweights"] = float(sum_genweights_total[key])
+        if key in sum_signOf_genweights_total:
+            datasets_info[key]["metadata"]["sum_signOf_genweights"] = float(sum_signOf_genweights_total[key])
+
+    if inconsistent:
+        raise Exception(f"Inconsistent number of initial events in the output of the skimming processing for {len(inconsistent)} dataset(s): {inconsistent}. "
+                        f"Pass them with --skip-initial-events-check to merge-outputs to tolerate the mismatch.")
+
     # Save the json
     with open(fileout, "w") as f:
         json.dump(datasets_info, f, indent=4)

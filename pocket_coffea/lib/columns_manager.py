@@ -17,13 +17,31 @@ class ColOut:
 
 
 class ColumnsManager:
-    def __init__(self, cfg, categories_config):
+    def __init__(self, cfg, categories_config, variations_config):
         self.cfg = cfg
         self.categories_config = categories_config
+        self.variations_config = variations_config
+        self.output = {}
 
     @property
     def ncols(self):
         return sum([len(cols) for cols in self.cfg.values()])
+
+    def get_weights(self, weights_manager, category, variation, subsample=None):
+        """Return {column_name: weight} for the nominal weight and, on the nominal shape pass,
+        every configured weight variation of the sample and of `subsample` (sample__subsample)."""
+        out = {"weight": weights_manager.get_weight(category, subsample=subsample)}
+        if not weights_manager._isMC or variation != "nominal":
+            return out
+        weights = list(self.variations_config["weights"][category])
+        if subsample is not None:
+            weights += self.variations_config["by_subsample"][subsample]["weights"][category]
+        for weight in dict.fromkeys(weights):
+            # Ask the WeightsManager the available variations
+            for modifier in weights_manager.get_available_modifiers_byweight(weight):
+                out[f"weight_variation_{modifier}"] = weights_manager.get_weight(
+                    category, subsample=subsample, modifier=modifier)
+        return out
 
     def add_column(self, cfg: ColOut, categories=None):
         if categories is None:
@@ -31,21 +49,29 @@ class ColumnsManager:
         for cat in categories:
             self.cfg[cat].append(cfg)
 
-    def fill_columns_accumulators(self, events, cuts_masks, subsample_mask=None, weights_manager=None):
-        self.output = {}
+    def fill_columns_accumulators(self, events, cuts_masks, variation, subsample_mask=None, weights_manager=None, subsample=None):
+        """Fill columns of a given variation in all categories and return the output containing also previously filled variations.
+
+        `subsample` is the fully-qualified subsample name (``sample__subsample``) whose
+        by-subsample weights must be folded into the exported weight, or None for the
+        inclusive sample. Passing it to ``get_weight`` makes the exported weight match the
+        weight the histograms use for the same subsample.
+        """
         for category, outarrays in self.cfg.items():
-            self.output[category] = {}
+            if category not in self.output.keys():
+                self.output[category] = {}
+            self.output[category][variation] = {}
             # Computing mask
             mask = cuts_masks.get_mask(category)
             if subsample_mask is not None:
                 mask = mask & subsample_mask
 
-            # Getting the weights
-            # Only for nominal variation for the moment
+            # Getting the weight variations into nominal column s
             if weights_manager:
-                self.output[category]["weight"] = column_accumulator(
-                    ak.to_numpy(weights_manager.get_weight(category)[mask], allow_missing=False))
-                
+                for name, w in self.get_weights(weights_manager, category, variation, subsample).items():
+                    self.output[category][variation][name] = column_accumulator(
+                        ak.to_numpy(w[mask], allow_missing=False))
+
             for outarray in outarrays:
                 # Check if the cut is multidimensional
                 # if so we need to check the collection
@@ -59,7 +85,7 @@ class ColumnsManager:
                             while exporting collection {outarray.collection}! Please check your categorization"
                         )
                 # Applying mask after getting the collection
-                if(outarray.collection=="events"):
+                if (outarray.collection == "events"):
                     data = events[mask]
                 else:
                     data = events[outarray.collection][mask]
@@ -74,7 +100,7 @@ class ColumnsManager:
 
                 if outarray.store_size and data.ndim > 1:
                     N = ak.num(data)
-                    self.output[category][
+                    self.output[category][variation][
                         f"{outarray.collection}_N"
                     ] = column_accumulator(ak.to_numpy(N, allow_missing=False))
                 # looping on the columns
@@ -104,7 +130,7 @@ class ColumnsManager:
                         else:
                             out = data[col]
 
-                    self.output[category][
+                    self.output[category][variation][
                         f"{outarray.collection}_{col}"
                     ] = column_accumulator(
                         ak.to_numpy(
@@ -114,7 +140,7 @@ class ColumnsManager:
                     )
         return self.output
 
-    def fill_ak_arrays(self, events, cuts_masks, subsample_mask=None, weights_manager=None):
+    def fill_ak_arrays(self, events, cuts_masks, variation, subsample_mask=None, weights_manager=None, subsample=None):
         self.output = {}
         for category, outarrays in self.cfg.items():
             if len(outarrays)==0:
@@ -127,9 +153,11 @@ class ColumnsManager:
 
             # Getting the weights
             # Only for nominal variation for the moment
+            # `subsample` (sample__subsample or None) folds in the by-subsample weights so
+            # the exported weight matches the histogram weight for the same subsample.
             if weights_manager: # no present for data
-                out_by_cat["weight"] = weights_manager.get_weight(category)[mask]
-            
+                for name, w in self.get_weights(weights_manager, category, variation, subsample).items():
+                    out_by_cat[name] = w[mask]
 
             for outarray in outarrays:
                 # Check if the cut is multidimensional

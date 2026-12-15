@@ -247,8 +247,13 @@ The default output schema contains the following items:
 
 ### Cutflow
 
-It contains the number of MC events (not weighted) passing the skimming, preselection and each category. The
-schema is `category:dataset:(sub)sample:N.events.
+It contains the number of events (not weighted) before the skim (`initial`), after the skim (`skim`), after the
+preselection (`presel`) and in each category. The preselection and the categories are evaluated once per variation
+(`nominal` and each shape variation), so their counts carry a variation level. The schemas are:
+
+- `initial`, `skim`: step → dataset → N.events
+- `presel`: `presel` → dataset → variation → N.events
+- categories: category → dataset → (sub)sample → variation → N.events
 
 For example (from the [#Z\rightarrow \mu\mu$ analysis example]):
 ```python
@@ -268,18 +273,18 @@ out["cutflow"] = {
         "DATA_SingleMuon_2018_EraB": 91326404,
     },
     "presel": {
-        "DATA_SingleMuon_2018_EraA": 10474575,
-        "DYJetsToLL_M-50_2018": 24267626,
-        "DATA_SingleMuon_2018_EraD": 24042954,
-        "DATA_SingleMuon_2018_EraC": 5193039,
-        "DATA_SingleMuon_2018_EraB": 5305372,
+        "DATA_SingleMuon_2018_EraA": {"nominal": 10474575},
+        "DYJetsToLL_M-50_2018": {"nominal": 24267626},
+        "DATA_SingleMuon_2018_EraD": {"nominal": 24042954},
+        "DATA_SingleMuon_2018_EraC": {"nominal": 5193039},
+        "DATA_SingleMuon_2018_EraB": {"nominal": 5305372},
     },
     "baseline": {
-        "DATA_SingleMuon_2018_EraA": {"DATA_SingleMuon": 10474575},
-        "DYJetsToLL_M-50_2018": {"DYJetsToLL": 24267626},
-        "DATA_SingleMuon_2018_EraD": {"DATA_SingleMuon": 24042954},
-        "DATA_SingleMuon_2018_EraC": {"DATA_SingleMuon": 5193039},
-        "DATA_SingleMuon_2018_EraB": {"DATA_SingleMuon": 5305372},
+        "DATA_SingleMuon_2018_EraA": {"DATA_SingleMuon": {"nominal": 10474575}},
+        "DYJetsToLL_M-50_2018": {"DYJetsToLL": {"nominal": 24267626}},
+        "DATA_SingleMuon_2018_EraD": {"DATA_SingleMuon": {"nominal": 24042954}},
+        "DATA_SingleMuon_2018_EraC": {"DATA_SingleMuon": {"nominal": 5193039}},
+        "DATA_SingleMuon_2018_EraB": {"DATA_SingleMuon": {"nominal": 5305372}},
     },
 }
 ```
@@ -291,49 +296,49 @@ If a dataset is split in more subsamples (by configuration), the output shows th
 out["cutflow"] = {
     # ......
     "baseline": {
-        "DATA_SingleEle_2018_EraD": {"DATA_SingleEle": 2901},
-        "DATA_SingleEle_2018_EraC": {"DATA_SingleEle": 3252},
-        "DATA_SingleEle_2018_EraB": {"DATA_SingleEle": 2763},
-        "DATA_SingleEle_2018_EraA": {"DATA_SingleEle": 2385},
-        "DATA_SingleEle_2017_EraF": {"DATA_SingleEle": 7162},
-        "DATA_SingleEle_2017_EraE": {"DATA_SingleEle": 6681},
-        "DATA_SingleEle_2017_EraD": {"DATA_SingleEle": 6003},
-        "DATA_SingleEle_2017_EraC": {"DATA_SingleEle": 4961},
-        "DATA_SingleEle_2017_EraB": {"DATA_SingleEle": 4709},
+        "DATA_SingleEle_2018_EraD": {"DATA_SingleEle": {"nominal": 2901}},
+        "DATA_SingleEle_2018_EraC": {"DATA_SingleEle": {"nominal": 3252}},
+        "DATA_SingleEle_2018_EraB": {"DATA_SingleEle": {"nominal": 2763}},
+        "DATA_SingleEle_2018_EraA": {"DATA_SingleEle": {"nominal": 2385}},
+        "DATA_SingleEle_2017_EraF": {"DATA_SingleEle": {"nominal": 7162}},
+        "DATA_SingleEle_2017_EraE": {"DATA_SingleEle": {"nominal": 6681}},
+        "DATA_SingleEle_2017_EraD": {"DATA_SingleEle": {"nominal": 6003}},
+        "DATA_SingleEle_2017_EraC": {"DATA_SingleEle": {"nominal": 4961}},
+        "DATA_SingleEle_2017_EraB": {"DATA_SingleEle": {"nominal": 4709}},
         "TTToSemiLeptonic_2017": {
-            "TTToSemiLeptonic": 253530,
-            "TTToSemiLeptonic__=1b": 78524,
-            "TTToSemiLeptonic__=2b": 133595,
-            "TTToSemiLeptonic__>2b": 29690,
+            "TTToSemiLeptonic": {"nominal": 253530},
+            "TTToSemiLeptonic__=1b": {"nominal": 78524},
+            "TTToSemiLeptonic__=2b": {"nominal": 133595},
+            "TTToSemiLeptonic__>2b": {"nominal": 29690},
         },
         "TTToSemiLeptonic_2018": {
-            "TTToSemiLeptonic": 252951,
-            "TTToSemiLeptonic__=1b": 76406,
-            "TTToSemiLeptonic__=2b": 133971,
-            "TTToSemiLeptonic__>2b": 31414,
+            "TTToSemiLeptonic": {"nominal": 252951},
+            "TTToSemiLeptonic__=1b": {"nominal": 76406},
+            "TTToSemiLeptonic__=2b": {"nominal": 133971},
+            "TTToSemiLeptonic__>2b": {"nominal": 31414},
         },
     },
     "1b": {
-        "DATA_SingleEle_2018_EraD": {"DATA_SingleEle": 901},
-        "DATA_SingleEle_2018_EraC": {"DATA_SingleEle": 984},
-        "DATA_SingleEle_2018_EraB": {"DATA_SingleEle": 879},
-        "DATA_SingleEle_2018_EraA": {"DATA_SingleEle": 762},
-        "DATA_SingleEle_2017_EraF": {"DATA_SingleEle": 2185},
-        "DATA_SingleEle_2017_EraE": {"DATA_SingleEle": 2063},
-        "DATA_SingleEle_2017_EraD": {"DATA_SingleEle": 1881},
-        "DATA_SingleEle_2017_EraC": {"DATA_SingleEle": 1530},
-        "DATA_SingleEle_2017_EraB": {"DATA_SingleEle": 1457},
+        "DATA_SingleEle_2018_EraD": {"DATA_SingleEle": {"nominal": 901}},
+        "DATA_SingleEle_2018_EraC": {"DATA_SingleEle": {"nominal": 984}},
+        "DATA_SingleEle_2018_EraB": {"DATA_SingleEle": {"nominal": 879}},
+        "DATA_SingleEle_2018_EraA": {"DATA_SingleEle": {"nominal": 762}},
+        "DATA_SingleEle_2017_EraF": {"DATA_SingleEle": {"nominal": 2185}},
+        "DATA_SingleEle_2017_EraE": {"DATA_SingleEle": {"nominal": 2063}},
+        "DATA_SingleEle_2017_EraD": {"DATA_SingleEle": {"nominal": 1881}},
+        "DATA_SingleEle_2017_EraC": {"DATA_SingleEle": {"nominal": 1530}},
+        "DATA_SingleEle_2017_EraB": {"DATA_SingleEle": {"nominal": 1457}},
         "TTToSemiLeptonic_2017": {
-            "TTToSemiLeptonic": 97865,
-            "TTToSemiLeptonic__=1b": 72355,
-            "TTToSemiLeptonic__=2b": 23417,
-            "TTToSemiLeptonic__>2b": 2093,
+            "TTToSemiLeptonic": {"nominal": 97865},
+            "TTToSemiLeptonic__=1b": {"nominal": 72355},
+            "TTToSemiLeptonic__=2b": {"nominal": 23417},
+            "TTToSemiLeptonic__>2b": {"nominal": 2093},
         },
         "TTToSemiLeptonic_2018": {
-            "TTToSemiLeptonic": 96522,
-            "TTToSemiLeptonic__=1b": 70336,
-            "TTToSemiLeptonic__=2b": 23890,
-            "TTToSemiLeptonic__>2b": 2296,
+            "TTToSemiLeptonic": {"nominal": 96522},
+            "TTToSemiLeptonic__=1b": {"nominal": 70336},
+            "TTToSemiLeptonic__=2b": {"nominal": 23890},
+            "TTToSemiLeptonic__>2b": {"nominal": 2296},
         },
     },
 }
@@ -341,16 +346,18 @@ out["cutflow"] = {
 
 ### Sum of weights
 
-The output key `sumw` contains the total number of weighted MC events in each category of the analysis for each dataset and
-(sub)sample. The two levels are necessary since each dataset may be split in multiple subsamples.
+The output key `sumw` contains the total number of weighted MC events in each category of the analysis for each dataset,
+(sub)sample and variation (`nominal` and each shape variation). The dataset and sample levels are necessary since each
+dataset may be split in multiple subsamples. `sumw2` holds the sum of the squared weights, with the same layout.
   
 ```python
-out["sumw"] = {"baseline": {"DYJetsToLL_M-50_2018": {"DYJetsToLL": 44614145.4945453}}}
+out["sumw"] = {"baseline": {"DYJetsToLL_M-50_2018": {"DYJetsToLL": {"nominal": 44614145.4945453}}}}
 ```
 
 ### Total sum of genweights
 
-The key `sum_genweights` contians the total sum of the generator weights for each dataset. This is used in the base processor
+The key `sum_genweights` contians the total sum of the generator weights for each dataset (`sum_signOf_genweights`
+holds the sum of their signs, used instead when a sample is weighted with `signOf_genWeight`). This is used in the base processor
 `postprocess()` function to rescale automatically all the histograms and `sumw`. It is also kept in the output for
 later uses.
   
@@ -407,7 +414,7 @@ reconstructed looking at the `dataset_metadata` output.
 
 ### Columns
 The columns configuration is similar to the variables one. The structure is: (sub)sample name --> dataset
-name  --> category --> column output name.  The grouping is on the sample and not on the variables given the fact the usually the
+name  --> category --> variation --> column output name.  The grouping is on the sample and not on the variables given the fact the usually the
 column outputs are more frequently used separated by samples. 
 
 ```python
@@ -421,15 +428,26 @@ out["columns"]["TTToSemiLeptonic__=1b"]["TTToSemiLeptonic_2018"].keys()
 # dict_keys(['baseline', '1b', '2b', '3b', '4b'])
 
 out["columns"]["TTToSemiLeptonic__=1b"]["TTToSemiLeptonic_2018"]["baseline"].keys()
+# dict_keys(['nominal'])
+
+out["columns"]["TTToSemiLeptonic__=1b"]["TTToSemiLeptonic_2018"]["baseline"]["nominal"].keys()
 # dict_keys(['LeptonGood_N', 'LeptonGood_pt', 'LeptonGood_eta', 'LeptonGood_phi', 'JetGood_N', 'JetGood_pt', 'JetGood_eta', 'JetGood_phi'])
 
-out["columns"]["TTToSemiLeptonic__=1b"]["TTToSemiLeptonic_2018"]["baseline"][
+out["columns"]["TTToSemiLeptonic__=1b"]["TTToSemiLeptonic_2018"]["baseline"]["nominal"][
     "JetGood_pt"
 ]
 # column_accumulator(array([ 73.79437 ,  60.94935 ,  59.455273, ..., 113.379875,  58.940334,
 #       57.60932 ], dtype=float32))
 ```
 
+
+### Other keys
+
+- `sumw2`: sum of the squared weights, same layout as `sumw`.
+- `sum_signOf_genweights`: sum of the signs of the generator weights, per dataset.
+- `processing_metadata`: the histograms of events and throughput per chunk (the variables declared with `metadata_hist=True`).
+- `processing_time`: processing time per dataset, in seconds.
+- For runs that save skimmed files: `skimmed_files`, `nskimmed_events` and `sum_genweights_skimmed`.
 
 ### Datasets metadata
 The dataset metadata is saved in the output to be able to reference the provenance of the

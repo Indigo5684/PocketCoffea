@@ -1368,7 +1368,7 @@ cfg = Configurator(
 )
 ```
 
-This configuration will create a structure of folders containing the dataset name and the categories: 
+This configuration will create a structure of folders `<dataset>/[<subsample>/]<category>/<variation>/`, with one parquet file per chunk: 
 
 ```bash
 # main output folder
@@ -1388,9 +1388,14 @@ drwxr-xr-x 3 dvalsecc ethz-higgs 512 Jul  5 15:20 TTToSemiLeptonic_2017
 # categories
 drwxr-xr-x 24 dvalsecc ethz-higgs 512 Jul  5 15:12 semilep_LHE
 
-# Chunks output
+# variations
 (pocket-coffea) ➜  TTbbSemiLeptonic_Powheg_2018 cd semilep_LHE 
 (pocket-coffea) ➜  semilep_LHE lrt
+drwxr-xr-x 2 dvalsecc ethz-higgs 512 Jul  5 15:12 nominal
+
+# Chunks output
+(pocket-coffea) ➜  semilep_LHE cd nominal
+(pocket-coffea) ➜  nominal lrt
 total 219M
 -rw-r--r-- 1 dvalsecc ethz-higgs 161K Jul  5 15:06 58cae696-ff9a-11eb-8bcf-b4e45d9fbeef_%2FEvents%3B1_0-6000.parquet
 -rw-r--r-- 1 dvalsecc ethz-higgs 8.8M Jul  5 15:07 f90f7300-022f-11ec-8fd2-0c0013acbeef_%2FEvents%3B1_403500-807000.parquet

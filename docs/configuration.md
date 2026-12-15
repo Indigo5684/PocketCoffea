@@ -850,9 +850,9 @@ class CustomTopSF(WeightWrapper):
 
     def compute(self, events, size, shape_variation):
         # custom computation
+        sf_data = sf_function.compute(self.sf_file, events)
 
         if shape_variation == "nominal":
-            sf_data = sf_function.compute(self.sf_file, events)
             return WeightDataMultiVariation(
                 name=self.name,
                 nominal=sf_data["nominal"],
@@ -860,9 +860,12 @@ class CustomTopSF(WeightWrapper):
                 down=[sf_data[var] for var in self._variations["down"]],
             )
         else:
+            # compute() is also called once for each shape variation (JES, JER, ...):
+            # it must always return the nominal weight, otherwise the shape-varied
+            # templates are filled without this scale factor.
             return WeightData(
                 name=self.name,
-                nominal=np.ones(size),
+                nominal=sf_data["nominal"],
             )
 ```
 

@@ -262,3 +262,28 @@ def test_plots_page_style_example_is_valid_yaml():
 
     conf = OmegaConf.create(_yaml_block_after("plots.md", "The structure of the additional `.yaml` config file"))
     assert conf.plotting_style.rescale_samples.ttbar == 1.12
+
+
+def _shell_commands(page, command):
+    """The command lines of the page's bash blocks that start with `command`, joined over backslashes."""
+    commands = []
+    for block in re.findall(r"```bash[ \t]*\n(.*?)```", read_page(page), re.S):
+        joined = re.sub(r"\\\n\s*", " ", block)
+        for line in joined.splitlines():
+            line = line.strip()
+            if line.startswith(command):
+                commands.append(line)
+    return commands
+
+
+def test_plot_cutflow_commands_parse():
+    import shlex
+
+    from pocket_coffea.scripts.plot.plot_cutflow import plot_cutflow
+
+    commands = _shell_commands("cutflow_plots.md", "plot-cutflow")
+    assert commands
+    for line in commands:
+        args = shlex.split(line)[1:]
+        # make_context parses the options without running the command
+        plot_cutflow.make_context("plot-cutflow", args)

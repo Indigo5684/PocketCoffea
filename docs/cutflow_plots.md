@@ -33,12 +33,12 @@ The cutflow plotting is integrated into the PocketCoffea CLI. After installing t
 # Basic usage with the new CLI command
 plot-cutflow -i output_all.coffea -o cutflow_plots
 
-# All options available
+# All options available (repeat --exclude-categories and --only-samples for each value)
 plot-cutflow \
     --input-file output_all.coffea \
     --output-dir cutflow_plots \
-    --exclude-categories initial skim \
-    --only-samples TTToSemiLeptonic DYJetsToLL \
+    --exclude-categories initial --exclude-categories skim \
+    --only-samples TTToSemiLeptonic --only-samples DYJetsToLL \
     --log-y \
     --figsize 12,8 \
     --output-format pdf \
@@ -57,8 +57,8 @@ python pocket_coffea/scripts/plot/plot_cutflow.py -i output_all.coffea -o cutflo
 python pocket_coffea/scripts/plot/plot_cutflow.py \
     --input-file output_all.coffea \
     --output-dir cutflow_plots \
-    --exclude-categories initial skim \
-    --only-samples TTToSemiLeptonic DYJetsToLL \
+    --exclude-categories initial --exclude-categories skim \
+    --only-samples TTToSemiLeptonic --only-samples DYJetsToLL \
     --log-y \
     --figsize 12,8 \
     --output-format pdf
@@ -183,8 +183,8 @@ The scripts create:
 3. **Refine with specific samples and options:**
    ```bash
    plot-cutflow -i output_all.coffea -o cutflow_plots \
-       --only-samples TTToSemiLeptonic DYJetsToLL DATA_SingleMuon \
-       --exclude-categories initial skim \
+       --only-samples TTToSemiLeptonic --only-samples DYJetsToLL --only-samples DATA_SingleMuon \
+       --exclude-categories initial --exclude-categories skim \
        --log-y \
        --figsize 12,8 \
        --output-format pdf

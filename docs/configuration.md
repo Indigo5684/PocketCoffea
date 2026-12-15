@@ -267,11 +267,11 @@ cfg = Configurator(
             "inclusive": ["genWeight", "lumi", "XS", "pileup"],
         },
         "bysample": {
-            # Original sample weights (applied to all subsamples if not overridden)
+            # Original sample weights (applied to all its subsamples too)
             "TTToSemiLeptonic": {
-                "inclusive": ["sf_btag", "sf_jet_puId"],
+                "inclusive": ["sf_jet_puId"],
             },
-            # Subsample-specific weights
+            # Subsample weights, multiplied with the sample weights above
             "TTToSemiLeptonic__=1b": {
                 "inclusive": ["sf_btag_1b_specific"],  # Custom b-tag SF for 1b events
                 "bycategory": {"baseline": ["additional_1b_weight"]},
@@ -316,7 +316,9 @@ cfg = Configurator(
 
 :::{tip}
 Subsample-specific configurations are particularly useful for:
-- Applying different scale factors based on event topology (e.g., different b-tagging efficiencies for different b-jet multiplicities)
+- Applying different scale factors based on event topology (e.g., different b-tagging efficiencies for different b-jet multiplicities).
+  The weights of a subsample are applied on top of those of its sample, never instead of them: keep in the sample only the
+  weights shared by all its subsamples, as `sf_jet_puId` above, and give each subsample its own b-tagging weight.
 - Implementing data-driven background estimation techniques that require different weights per subsample
 :::
 

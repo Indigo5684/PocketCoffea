@@ -180,17 +180,19 @@ class Datacard:
             If mcstat is not a bool or a dict.
         """
         if isinstance(self.mcstat, dict):
+            # work on a copy: the caller's dict is often reused for the next card
+            options = dict(self.mcstat)
             # set values from the dict or use defaults
-            self.threshold = self.mcstat.pop("threshold", AUTO_MC_STATS["threshold"])
-            self.include_signal = self.mcstat.pop(
+            self.threshold = options.pop("threshold", AUTO_MC_STATS["threshold"])
+            self.include_signal = options.pop(
                 "include_signal", AUTO_MC_STATS["include_signal"]
             )
-            self.hist_mode = self.mcstat.pop("hist_mode", AUTO_MC_STATS["hist_mode"])
+            self.hist_mode = options.pop("hist_mode", AUTO_MC_STATS["hist_mode"])
 
             # check if there are any unknown keys
-            if self.mcstat:
+            if options:
                 raise ValueError(
-                    f"Unknown keys in mcstat: {', '.join(self.mcstat.keys())}. "
+                    f"Unknown keys in mcstat: {', '.join(options.keys())}. "
                     "Allowed keys are: " + ", ".join(AUTO_MC_STATS.keys())
                 )
 

@@ -251,7 +251,7 @@ def _options_on_page(page, command_name):
 def test_plots_page_options_exist():
     from pocket_coffea.scripts.plot.make_plots import make_plots
 
-    known = _click_option_names(make_plots)
+    known = _click_option_names(make_plots) | {"--help"}
     used = _options_on_page("plots.md", "make-plots")
     assert used, "no option found on the plots page"
     assert used <= known, used - known

@@ -34,17 +34,28 @@ Other optional arguments are:
 
 - `-j`: Number of workers used for plotting
 - `--only-cat`: Filter categories with a list of strings
+- `--only-year`: Filter data-taking years with a list of strings
 - `--only-syst`: Filter systematics with a list of strings
 - `--exclude-hist`: Exclude histograms with a list of regular expressions
 - `--only-hist`: Filter histograms with a list of regular expressions
 - `--split-systematics`: Split systematic uncertainties in the ratio plot
 - `--partial-unc-band`: Plot only the partial uncertainty band corresponding to the systematics specified as the argument `--only-syst`
+- `--no-syst`: Do not include the systematic uncertainties
 - `--overwrite`: If the output folder is already existing, overwrite its content
 - `--log-x`: Set x-axis scale to log
 - `--log-y`: Set y-axis scale to log
 - `--no-ratio`: Do not draw the ratio panel 
 - `--density`: Set density parameter to have a normalized plot
 - `--verbose`: Tells how much printing is done. 0 - for minimal, 2- for a lot (useful for debugging).
+- `--format`: File format of the output plots (default `png`)
+- `--systematics-shifts`: Also plot the up/down shifts of each systematic uncertainty
+- `--no-systematics-ratio`: Do not draw the ratio panel in the plots of the systematic shifts
+- `--compare`: Compare the shapes of the samples instead of data/MC (see below)
+- `--index-file`: Path of an index file (e.g. `index.php`) copied recursively in the plots directory and its subdirectories
+- `--no-cache`: Do not cache the histograms (the cache speeds up plotting)
+- `--split-by-category`: Read the per-category output files written when the run and the merge used split-by-category
+
+The full list is printed by `make-plots --help`.
 
 ## Plotting parameters
 
@@ -116,6 +127,17 @@ histogram is rescaled by the number specified.
 
 The `print_info` options would print a text on the plots for category
 name and the year (era period).
+
+Other keys of `plotting_style`:
+
+- `only_samples`: list of the only samples to plot (combined with `exclude_samples`, a sample is plotted if it is in
+  `only_samples` and not in `exclude_samples`).
+- `order_mc`: list of samples placed first in the MC stack (at the bottom of the stack; with `--log-y`, at the top),
+  the others being ordered by yield.
+- `cms_label`: text written after "CMS" in the label, instead of "Preliminary" or "Simulation Preliminary".
+- `collapse_datasets` (default `true`): plot all the datasets of a sample as a single shape.
+- `fontsize` (default 22), `fontsize_legend` (default 18): font sizes of the labels and of the legend.
+- `experiment_label_loc` (default 2): position of the CMS label, as the `loc` argument of `mplhep.cms.text`.
 
 In addition, all the default parameters related to the formatting of figures,
 such as `opts_figure`, `opts_data`, `opts_mc`, `opts_sig`, `opts_syst`, `opts_unc` and

@@ -148,8 +148,12 @@ data_processes = DataProcesses([
 ])
 ```
 
-If `data_processes` is omitted, the card is written with `observation -1` (an
-Asimov/blinded placeholder).
+If `data_processes` is omitted, the card is written with `observation -1` and the
+shapes file has no `data_obs` template. Combine reads `-1` as "take the observation
+from the shapes file", so `text2workspace.py` rejects such a card
+(`Failed to find data_obs_nominal in file ...`). Always pass the data processes;
+for a blinded analysis keep the data in the card and run Combine on an Asimov
+dataset (`-t -1`).
 
 ---
 
@@ -346,7 +350,7 @@ One `Datacard` is built per category. The constructor signature is:
 | `mc_processes`      | the `MCProcesses` container.                                                                            |
 | `systematics`       | the `Systematics` container.                                                                            |
 | `category`          | the category (key of `hist_dict`) to slice from the histogram's category axis.                          |
-| `data_processes`    | the `DataProcesses` container; default `None` (no observation row).                                     |
+| `data_processes`    | the `DataProcesses` container. Default `None` writes `observation -1` without a `data_obs` template, which Combine rejects: pass it. |
 | `mcstat`            | `True` (default) adds an `autoMCStats` line; or pass a dict with `threshold` / `include_signal` / `hist_mode`. |
 | `bins_edges`        | optional rebinning edges; `None` keeps native binning.                                                  |
 | `bin_prefix`        | optional prefix for the Combine bin name.                                                               |

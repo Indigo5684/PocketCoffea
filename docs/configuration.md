@@ -290,6 +290,7 @@ cfg = Configurator(
     },
     variations={
         "weights": {
+            "common": {"inclusive": []},  # required, even if empty
             "bysample": {
                 "TTToSemiLeptonic__=1b": {
                     "inclusive": ["sf_btag_1b_specific"],  # Only vary 1b-specific SF
@@ -303,12 +304,12 @@ cfg = Configurator(
             }
         },
         "shape": {
+            "common": {"inclusive": []},  # required, even if empty
             "bysample": {
                 "TTToSemiLeptonic__>2b": {
-                    "inclusive": [
-                        "JESTotal",
-                        "JER",
-                    ]  # Only apply shape variations to high b-jet multiplicity
+                    # Only apply the jet calibration variations (JES sources, JER)
+                    # to high b-jet multiplicity
+                    "inclusive": ["jet_calibration"],
                 }
             }
         },
@@ -990,24 +991,34 @@ samples and categories.
   their implementation. 
   
   
-  ```pythony
+  ```python
   cfg = Configurator(
-     ....
+    # ....
     variations = {
-        "weights": .....
-        # Shape variations
+        "weights": {
+            # ....
+        },
+        # Shape variations: the keys are calibrator names
         "shape": {
-            "common":
-              "inclusive": ["JESTotal","JER"]
-        }
+            "common": {
+                "inclusive": ["jet_calibration"],
+            }
+        },
     },
-    ...
+    # ....
   )
   ```
+
+  The shape variations are requested by **calibrator name** (`jet_calibration`, `HEM2018`,
+  `electron_scale_and_smearing`, `muons_scale_and_resolution`, `met_type1_calibration`, ...), not by the name of the
+  individual variations. Each calibrator then adds its own variations to the `variation` axis of the histograms, e.g.
+  `jet_calibration` gives one `<jet type>_<source>Up/Down` pair per configured JES source and for the JER, such as
+  `AK4PFchs_JES_TotalUp` or `AK4PFPuppi_JERDown`. A `common` key is required in `variations["shape"]` and
+  `variations["weights"]`, even when it is empty.
   
   :::{warning}
   The available shape variations depend on the calibrators configured in the [Calibrators](#calibrators) section. 
-  Currently, JES and JER variations are implemented and available through the `JetsCalibrator`. 
+  JES and JER variations are available through the `JetsCalibrator` (`jet_calibration`). 
   The available JES variations depend on the jet calibration configuration defined in the parameters ([docs](./parameters.md#cross-references)).
   :::
   

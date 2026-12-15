@@ -126,3 +126,23 @@ def test_workflow_options_table_lists_the_keys_the_base_processor_reads():
     documented = set(re.findall(r"^\| `(\w+)` \| [^|]+ \| [^|]+ \|$", page, re.M))
     assert read_keys, "no workflow option found in base.py"
     assert read_keys <= documented, read_keys - documented
+
+
+def test_shape_variation_examples_use_calibrator_names():
+    from pocket_coffea.lib.calibrators.calibrator import Calibrator
+    import pocket_coffea.lib.calibrators.common.common  # noqa: F401  (registers the calibrators)
+
+    def all_subclasses(cls):
+        for sub in cls.__subclasses__():
+            yield sub
+            yield from all_subclasses(sub)
+
+    names = {c.name for c in all_subclasses(Calibrator)}
+    page = read_page("configuration.md")
+    found = []
+    for match in re.finditer(r'"shape": \{', page):
+        window = page[match.end(): match.end() + 600]
+        for lst in re.findall(r'"inclusive": \[([^\]]*)\]', window):
+            found += re.findall(r'"(\w+)"', lst)
+    assert found, "no shape-variation example found"
+    assert set(found) <= names, set(found) - names

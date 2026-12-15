@@ -659,7 +659,7 @@ In this tutorial we **assume the use of lxplus**, but the example should work fi
 
 
 ```bash
-## First let's test the running locally with  --test for iterative processor with ``--limit-chunks/-lc``(default:2) and ``--limit-files/-lf``(default:1)
+## First let's test the running locally with  --test for iterative processor with ``--limit-chunks/-lc``(default:2) and ``--limit-files/-lf``(default:2)
 pocket-coffea run --cfg example_config.py --test --process-separately  -o output_test
 ```
 

@@ -152,27 +152,28 @@ The preconfigured executors are located in the
 The default options for the running options and different type of executors are stores in
 [`pocket_coffea/parameters/executor_options_defaults.yaml`](https://github.com/PocketCoffea/PocketCoffea/tree/main/pocket_coffea/parameters/executor_options_defaults.yaml). 
 
-For example:
+For example (the `general` and `dask@lxplus` sections):
 ```yaml
 general:
   scaleout: 1
   chunksize: 150000
   limit-files: null
   limit-chunks: null
-  retries: 20
-  tree-reduction: 20
+  retries: 10
+  tree-reduction: 10
   skip-bad-files: false
   xrootd-timeout: 60
   voms-proxy: null
   ignore-grid-certificate: false
   group-samples: null
+  starting-time: null
 
 dask@lxplus:
   scaleout: 10
   cores-per-worker: 1
-  mem-per-worker: "2GB"
+  mem-per-worker: "3GB"
   disk-per-worker: "2GB"
-  worker-image: /cvmfs/unpacked.cern.ch/gitlab-registry.cern.ch/cms-analysis/general/pocketcoffea:lxplus-el9-stable
+  worker-image: /cvmfs/unpacked.cern.ch/gitlab-registry.cern.ch/cms-analysis/general/pocketcoffea:lxplus-el9-latest
   death-timeout: "3600"
   queue: "microcentury"
   adaptive: false
@@ -180,8 +181,10 @@ dask@lxplus:
   custom-setup-commands: null
   conda-env: false
   local-virtualenv: false
-
 ```
+
+The `worker-image` default is the `lxplus-el9-latest` image: set it in your run options to the image you run the
+analysis with, so the workers use the same PocketCoffea and package versions.
 
 
 ### Executor options
@@ -527,10 +530,15 @@ This is currently implemented for the manual-job executors (`condor@lxplus`,
   (the wrapper script names outputs `output_job_{i}.coffea` per job).
 - lxplus manual jobs write both HTCondor stdout and stderr to `logs/job_<cluster>.<proc>.out`;
   check-jobs and XRootD recovery inspect only these `.out` files.
-- Each job is fully self-contained: it ships its pickled `Configurator`, its X509
-  proxy, and the wrapper `job.sh` to the worker. The PocketCoffea code is taken from
-  the container image (`worker-image`) — you don't need to ship your local checkout
-  unless `local-virtualenv: true` is set.
+- Each job is self-contained: it ships the pickled `Configurator`
+  (`configurator_jobs.pkl`, shared by all jobs), its own `fileset_job_<i>.json`, the X509
+  proxy and the wrapper `job.sh` to the worker. The job runs
+  `python <dir>/pocket_coffea/scripts/runner.py`, where `<dir>` is your `PYTHONPATH` at
+  submission (or the directory PocketCoffea is installed in), whenever that file exists on
+  the submit side, and `pocket-coffea run` otherwise; a local checkout must therefore be
+  readable from the worker (AFS or EOS). The rest of PocketCoffea is imported from the
+  container image (`worker-image`), unless `local-virtualenv: true` also puts `<dir>` on the
+  job's `PYTHONPATH`.
 - For resubmitting or recreating a subset of jobs (e.g. after failures), see the
   [`check-jobs`](#monitor-and-resubmit-jobs-with-check-jobs) section below.
 
@@ -657,13 +665,13 @@ uses the lxplus ClassAd constraint matching the unique `fileset_job_<n>.json` in
 
 Without `--resubmit` or `--recreate`, `check-jobs` is read-only: it may infer a
 Condor-log failure for display, but it does not create/remove markers, rewrite
-submit files or pickles, update `job_state.json`, scale resources, or submit/remove
+submit files or per-job fileset files, update `job_state.json`, scale resources, or submit/remove
 Condor jobs. Recovery markers and queue/resource changes are materialised only by
 the active recovery modes.
 
 :::{note}
-`--recreate` is locked to the fileset that was pickled in `jobs_config.yaml` at submission
-time; it does not re-read the dataset JSON. To incorporate new files or new sites, rebuild
+`--recreate` is locked to the per-job fileset files (`fileset_job_<i>.json`) written at
+submission time; it does not re-read the dataset JSON. To incorporate new files or new sites, rebuild
 the dataset with `build-datasets` and resubmit from scratch. The queue rewrite only applies
 to pools that schedule by `+JobFlavour` (lxplus); the rubin/UMD pool uses `+MaxRuntime`, so
 queue bumping is a no-op there.
@@ -685,7 +693,7 @@ pocket-coffea check-jobs -j output/job --split-jobs 639,562 --resubmit
 ```
 
 - The new jobs get integer ids after the highest id ever used in this jobs directory
-  (ids are never reused). They take the files from the old job's pickle, and the queue,
+  (ids are never reused). They take the files from the old job's `fileset_job_<i>.json`, and the queue,
   chunksize and CPU/memory requests from its `job_state.json` entry, with
   `resubmissions` reset to 0. All new jobs go in one `condor_submit`; if it fails,
   nothing is changed.
@@ -693,7 +701,7 @@ pocket-coffea check-jobs -j output/job --split-jobs 639,562 --resubmit
   `jobs_config.yaml["jobs_list"]`, so `merge-outputs -jc` merges their outputs and ignores
   the old job. The split is recorded under `jobs_config.yaml["split_jobs"]`
   (`{old_job: [new jobs]}`).
-- The pickle and marker of the old job move to `split/`; its logs stay in `logs/`.
+- The fileset file and marker of the old job move to `split/`; its logs stay in `logs/`.
 - Only `.failed` and `.timeout` jobs are split: an active job could still finish and write
   its output. Jobs with one file are reported and stay `.failed`.
 
@@ -759,8 +767,8 @@ metadata matches the `cutflow["initial"]` count. A mismatch normally aborts the
 merge:
 
 ```
-ERROR: The number of initial events in the metadata is different from the number of initial events in the cutflow for dataset TTW_2022_postEE
-Exception: Inconsistent number of initial events in the output of the skimming processing
+ERROR: Inconsistent number of initial events. TTW_2022_postEE: metadata nevents=..., cutflow initial=..., missing=... (...%)
+Exception: Inconsistent number of initial events in the output of the skimming processing for 1 dataset(s): ['TTW_2022_postEE']. Pass them with --skip-initial-events-check to merge-outputs to tolerate the mismatch.
 ```
 
 This is the expected behaviour: it catches input chunks that were silently lost.
@@ -838,7 +846,8 @@ your running session are visible with `tmux ls`. To reconnect do `tmux a -t your
 
 The easiest way to debug a new processor is to run locally on a single process. The `run` command has
 the `--test` options which enables the `iterative` processor independently from the running configuration specified in
-the configuration file. The processor is run on a file of each input dataset. If you set the `--process-separately` flag, the datasets are processed separately. Otherwise all datasets are processed at once.
+the configuration file. The processor is run on two files and at most two chunks of each input dataset (change these
+with `--limit-files` and `--limit-chunks`). If you set the `--process-separately` flag, the datasets are processed separately. Otherwise all datasets are processed at once.
 
 ```bash
 $ pocket-coffea run --cfg config.py --test

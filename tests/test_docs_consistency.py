@@ -356,3 +356,12 @@ def test_recipes_page_has_no_repeated_section():
     headings = re.findall(r"^#{2,4} .+$", re.sub(r"```.*?```", "", read_page("recipes.md"), flags=re.S), re.M)
     repeated = {h for h in headings if headings.count(h) > 1}
     assert repeated == set()
+
+
+def test_running_page_run_options_match_defaults():
+    import yaml
+
+    defaults = yaml.safe_load((DOCS.parent / "pocket_coffea" / "parameters" / "executor_options_defaults.yaml").read_text())
+    shown = yaml.safe_load(_yaml_block_after("running.md", "For example (the `general` and `dask@lxplus` sections):"))
+    for section, options in shown.items():
+        assert options == defaults[section], section

@@ -48,9 +48,10 @@ The first step in the processing reduces the number of events on which we need t
     processing before and after the skimming phase, for example to add variables.
 
 * **Skim**
-    The function `skim_events` applied the events flags, primary vertex requirement (at least 1 good PV). Moreover, the
-    function applies the skimming functions requested by the user from the configuration (see Configuration chapter for
-    more details). 
+    The function `skim_events` applies the cuts listed in the `skim` argument of the configuration, and nothing else:
+    no cut is applied by default (an empty list keeps every event). The event flags, the primary-vertex requirement,
+    the golden JSON lumi mask and the trigger must therefore be listed explicitly, e.g.
+    `skim=[get_nPVgood(1), eventFlags, goldenJson, get_HLTsel()]` (see the Configuration chapter for more details).
     Only the events passing the skimming mask are further processed down the chain.
     
 * **Exporting skimmed files**
@@ -146,7 +147,9 @@ We have three steps of "filtering" events in the base workflow
 1) **Skim**:
       this step happens before any object correction and preselection in order to remove events at the very beginning of the processing and save CPU time.
     
-      Trigger, METFilters, PV selection, goldenJson lumi mask are applied by default in this step.
+      Only the cuts listed in the configuration's `skim` are applied: the trigger, the MET filters (`eventFlags`), the
+      PV selection (`get_nPVgood`) and the golden JSON lumi mask (`goldenJson`) are **not** applied by default and must
+      be listed there.
 
       N.B,. the skim selection **must be loose** w.r.t of possible systematic variations or object corrections.
 

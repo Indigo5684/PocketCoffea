@@ -27,7 +27,9 @@ from pocket_coffea.utils.configurator import Configurator
 from pocket_coffea.lib.cut_definition import Cut
 
 from pocket_coffea.lib.cut_functions import  get_nPVgood, goldenJson, eventFlags
-from pocket_coffea.lib.cut_functions import  get_nObj_min, get_HLTsel, get_nBtagEq, get_nBtagMin
+from pocket_coffea.lib.cut_functions import  get_nObj_min, get_nObj_eq, get_HLTsel, get_nBtagEq, get_nBtagMin
+from pocket_coffea.lib.categorization import StandardSelection, CartesianSelection, MultiCut
+from pocket_coffea.lib.columns_manager import ColOut
 from pocket_coffea.parameters.cuts import passthrough
 from pocket_coffea.parameters.histograms import *
 import os
@@ -146,7 +148,7 @@ cfg = Configurator(
 
     
     variables = {
-        "HT" : HistConf([Axis(coll="events", field="events", bins=100, start=0, stop=200, label="HT")] ),
+        "HT" : HistConf([Axis(coll="events", field="JetGood_Ht", bins=100, start=0, stop=1000, label="HT")] ),
         "leading_jet_pt_eta" : HistConf(
             [
                 Axis(coll="JetGood", field="pt", bins=40, start=0, stop=200, pos=0, label="Leading jet $p_T$"),
@@ -581,7 +583,7 @@ cfg = Configurator(
         get_nObj_min(2, 25., "JetGood"),
         get_nBtagMin(1, coll="BJetGood", wp="M"),
     ],
-    calibrators=[JetsCalibrator, MetCalibrator, ElectronSFCalibrator],
+    calibrators=[JetsCalibrator, ElectronsScaleCalibrator, METCalibrator],
 )
 ```
 
@@ -695,16 +697,14 @@ The code is available at [pocket_coffea.lib.categorization](pocket_coffea.lib.ca
      `Cut` objects which are applied with an **AND**.
      
     ```python
-    categories = (
-        StandardSelection(
-            {
-                "baseline": [passthrough],
-                "1b": [get_nBtagEq(1, coll="BJetGood")],
-                "2b": [get_nBtagEq(2, coll="BJetGood")],
-                "3b": [get_nBtagEq(3, coll="BJetGood")],
-                "4b": [get_nBtagEq(4, coll="BJetGood")],
-            }
-        ),
+    categories = StandardSelection(
+        {
+            "baseline": [passthrough],
+            "1b": [get_nBtagEq(1, coll="BJetGood")],
+            "2b": [get_nBtagEq(2, coll="BJetGood")],
+            "3b": [get_nBtagEq(3, coll="BJetGood")],
+            "4b": [get_nBtagEq(4, coll="BJetGood")],
+        }
     )
     ```
      
@@ -721,35 +721,33 @@ The code is available at [pocket_coffea.lib.categorization](pocket_coffea.lib.ca
     $((N_{jets} [4,5,>6]) \times (N_{bjets} [3,4,5,>6])) + \text{inclusive} + 4jets40pt$
     
     ```python
-    categories = (
-        CartesianSelection(
-            multicuts=[
-                MultiCut(
-                    name="Njets",
-                    cuts=[
-                        get_nObj_eq(4, 15.0, "JetGood"),
-                        get_nObj_eq(5, 15.0, "JetGood"),
-                        get_nObj_min(6, 15.0, "JetGood"),
-                    ],
-                    cuts_names=["4j", "5j", "6j"],
-                ),
-                MultiCut(
-                    name="Nbjet",
-                    cuts=[
-                        get_nObj_eq(3, 15.0, "BJetGood"),
-                        get_nObj_eq(4, 15.0, "BJetGood"),
-                        get_nObj_eq(5, 15.0, "BJetGood"),
-                        get_nObj_min(6, coll="BJetGood"),
-                    ],
-                    cuts_names=["3b", "4b", "5b", "6b"],
-                ),
-            ],
-            common_cats=StandardSelection(
-                {
-                    "inclusive": [passthrough],
-                    "4jets_40pt": [get_nObj_min(4, 40.0, "JetGood")],
-                }
+    categories = CartesianSelection(
+        multicuts=[
+            MultiCut(
+                name="Njets",
+                cuts=[
+                    get_nObj_eq(4, 15.0, "JetGood"),
+                    get_nObj_eq(5, 15.0, "JetGood"),
+                    get_nObj_min(6, 15.0, "JetGood"),
+                ],
+                cuts_names=["4j", "5j", "6j"],
             ),
+            MultiCut(
+                name="Nbjet",
+                cuts=[
+                    get_nObj_eq(3, 15.0, "BJetGood"),
+                    get_nObj_eq(4, 15.0, "BJetGood"),
+                    get_nObj_eq(5, 15.0, "BJetGood"),
+                    get_nObj_min(6, coll="BJetGood"),
+                ],
+                cuts_names=["3b", "4b", "5b", "6b"],
+            ),
+        ],
+        common_cats=StandardSelection(
+            {
+                "inclusive": [passthrough],
+                "4jets_40pt": [get_nObj_min(4, 40.0, "JetGood")],
+            }
         ),
     )
     ```
@@ -834,7 +832,8 @@ instance defined the weight **name**, the string to be used in the config, and t
 
 
 ```python
-from pocket_coffea.lib.weights_manager import WeightWrapper
+import numpy as np
+from pocket_coffea.lib.weights.weights import WeightWrapper, WeightData, WeightDataMultiVariation
 
 # example of WeightWrapper definition
 class CustomTopSF(WeightWrapper):
@@ -845,8 +844,11 @@ class CustomTopSF(WeightWrapper):
     def __init__(self, params, metadata):
         super().__init__(params, metadata)
         self.sf_file = params["top_sf"]["json_file"]
-        # custom variations from config
-        self._variations = params["top_sf"]["variations"]
+        # custom variations from config: {"names": [...], "up": [...], "down": [...]}
+        var_cfg = params["top_sf"]["variations"]
+        self._variations = var_cfg["names"]  # the variation names, as returned by self.variations
+        self._up_keys = var_cfg["up"]
+        self._down_keys = var_cfg["down"]
 
     def compute(self, events, size, shape_variation):
         # custom computation
@@ -856,8 +858,9 @@ class CustomTopSF(WeightWrapper):
             return WeightDataMultiVariation(
                 name=self.name,
                 nominal=sf_data["nominal"],
-                up=[sf_data[var] for var in self._variations["up"]],
-                down=[sf_data[var] for var in self._variations["down"]],
+                variations=self._variations,
+                up=[sf_data[key] for key in self._up_keys],
+                down=[sf_data[key] for key in self._down_keys],
             )
         else:
             # compute() is also called once for each shape variation (JES, JER, ...):
@@ -1028,10 +1031,10 @@ cfg = Configurator(
             [
                 Axis(
                     coll="events",
-                    field="events",
+                    field="JetGood_Ht",  # events["JetGood_Ht"], defined by the ttHbbBaseProcessor
                     bins=100,
                     start=0,
-                    stop=200,
+                    stop=1000,
                     label="HT",
                 )
             ]
@@ -1174,7 +1177,7 @@ attributes are None-padded automatically.
 :::{tip}
 If the collection contains more objects (e.g. the Jet collection) and the attribute `pos` is None, the array
 is flattened before filling the histograms. This means that you can plot the $p_T$ of all the jets in a single plot just
-by using `Axes(coll="Jet", field="pt", pos=None)`
+by using `Axis(coll="Jet", field="pt", pos=None, label="Jet $p_T$")`
 :::
 
 ## Columns output

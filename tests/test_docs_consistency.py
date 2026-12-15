@@ -53,3 +53,67 @@ def test_lepton_calibrator_year_table_matches_parameters():
         documented = dict(zip(["v9", "v15", "run3"], [c.strip() for c in row.groups()]))
         for year, on in apply.items():
             assert documented[_year_group(year)] == ("on" if on else "off"), (calibrator, year)
+
+
+def _code_block_after(page, marker):
+    text = read_page(page)
+    start = text.index(marker)
+    block = re.search(r"```python[ \t]*\n(.*?)```", text[start:], re.S)
+    return block.group(1)
+
+
+def test_custom_weight_example_runs_and_keeps_its_weight_in_shape_passes():
+    import numpy as np
+
+    from pocket_coffea.lib.weights.weights import WeightDataMultiVariation
+
+    code = _code_block_after("configuration.md", "WeightWrapper](pocket_coffea")
+    sf = {"nominal": np.full(3, 1.2), "up_stat": np.full(3, 1.3), "down_stat": np.full(3, 1.1)}
+
+    class _SF:
+        @staticmethod
+        def compute(sf_file, events):
+            return sf
+
+    namespace = {"sf_function": _SF}
+    exec(code, namespace)  # conftest restores the weight registry after the test
+    params = {"top_sf": {"json_file": "x.json",
+                         "variations": {"names": ["stat"], "up": ["up_stat"], "down": ["down_stat"]}}}
+    weight = namespace["CustomTopSF"](params, metadata={})
+    assert weight.variations == ["stat"]
+
+    nominal = weight.compute(events=None, size=3, shape_variation="nominal")
+    assert isinstance(nominal, WeightDataMultiVariation)
+    assert list(nominal.up[0]) == [1.3] * 3
+
+    # In a shape-variation pass the nominal weight must still be the scale factor
+    shifted = weight.compute(events=None, size=3, shape_variation="JES_TotalUp")
+    assert list(shifted.nominal) == [1.2] * 3
+
+
+def test_configuration_example_imports_resolve():
+    code = _code_block_after("configuration.md", "A full simplified example is available")
+    imports = [line for line in code.splitlines() if line.startswith("from pocket_coffea")]
+    namespace = {}
+    exec("\n".join(imports), namespace)
+    for name in ["ColOut", "StandardSelection", "CartesianSelection", "MultiCut", "get_nObj_eq",
+                 "Axis", "HistConf", "default_calibrators_sequence"]:
+        assert name in namespace, name
+
+
+def test_categorization_snippets_build_selections():
+    from pocket_coffea.lib.categorization import CartesianSelection, StandardSelection
+
+    namespace = {}
+    exec(
+        "from pocket_coffea.lib.cut_functions import get_nBtagEq, get_nObj_eq, get_nObj_min\n"
+        "from pocket_coffea.lib.categorization import StandardSelection, CartesianSelection, MultiCut\n"
+        "from pocket_coffea.parameters.cuts import passthrough\n",
+        namespace,
+    )
+    for marker, cls in [("- **StandardSelection**:", StandardSelection),
+                        ("- **CartesianSelection**:", CartesianSelection)]:
+        code = _code_block_after("configuration.md", marker)
+        local = dict(namespace)
+        exec("\n".join(line[4:] for line in code.splitlines()), local)
+        assert isinstance(local["categories"], cls)

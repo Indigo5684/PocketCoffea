@@ -2,7 +2,8 @@
 
 ROOT is not in the PocketCoffea image, so a stub ROOT module is used: an input "file" is a
 text file holding its number of entries, and, like a real TChain, an input that does not
-exist is skipped (ROOT only prints an error). The stub is installed in sys.modules for the
+exist is skipped (ROOT only prints an error). A file holding "<n> other-branches" lacks a
+branch of the first one: the fast copy skips it, as ROOT does. The stub is installed in sys.modules for the
 local path and written as ROOT.py on PYTHONPATH for the generated job scripts.
 """
 import json
@@ -42,12 +43,17 @@ class TChain:
     def Add(self, path):
         self.files.append(path)
         return 1
-    def CloneTree(self, n):
-        readable = [f for f in self.files if os.path.exists(f)]
-        if not readable:
+    def _count(self, fast=False):
+        contents = [open(f).read().split() for f in self.files if os.path.exists(f)]
+        return sum(int(c[0]) for c in contents if not (fast and len(c) > 1))
+    def GetEntries(self):
+        return self._count()
+    def CloneTree(self, n, option=""):
+        TChain.clone_options.append(option)
+        if not any(os.path.exists(f) for f in self.files):
             return None
-        n = sum(int(open(f).read()) for f in readable)
-        return _Tree(n, _File.current.path)
+        return _Tree(self._count(fast=option == "fast"), _File.current.path)
+    clone_options = []
 
 class TFile:
     @staticmethod
@@ -94,6 +100,26 @@ def test_hadd_group_short_output_fails_and_is_removed(tmp_path, stub_root):
     # No input readable: failure and no empty output left for the skip of a later run
     assert do_hadd((out, [str(tmp_path / "nope.root")], 100)) == (out, 1)
     assert not os.path.exists(out)
+
+
+def test_hadd_group_fast_copy(tmp_path, stub_root, capsys):
+    """The baskets are copied as they are; if that skips a file whose branches differ,
+    the group is copied again entry by entry and no event is lost."""
+    from pocket_coffea.scripts.hadd_skimmed_files import hadd_group
+
+    options = sys.modules["ROOT"].TChain.clone_options
+    inputs = _inputs(tmp_path, [100, 100])
+    out = str(tmp_path / "merged.root")
+    assert hadd_group(out, inputs, 200) is None
+    assert options == ["fast"]
+
+    (tmp_path / "in_1.root").write_text("100 other-branches")
+    options.clear()
+    for expected in (200, None):  # None: a hadd.json without the expected entries
+        assert hadd_group(out, inputs, expected) is None
+        assert open(out).read() == "200"
+    assert options == ["fast", "", "fast", ""]
+    assert "different branches" in capsys.readouterr().out
 
 
 def _files_list(tmp_path, inputs, nevents):

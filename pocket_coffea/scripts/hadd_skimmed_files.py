@@ -106,10 +106,22 @@ def hadd_group(outputfile, inputfiles, expected=None):
         output_file = R.TFile.Open(outputfile, "RECREATE")
         if not output_file or output_file.IsZombie():
             raise RuntimeError("cannot create the output file")
-        output_tree = chain.CloneTree(-1)  # Clone all entries
+        # "fast" copies the compressed baskets without decoding the entries
+        output_tree = chain.CloneTree(-1, "fast")
         if not output_tree:
             raise RuntimeError("no tree cloned (no readable input file)")
         nentries = int(output_tree.GetEntries())
+        if nentries != int(chain.GetEntries()):
+            # The fast copy skips, with only a warning, an input file that lacks a
+            # branch of the first one (e.g. an HLT path); the slow one keeps its events.
+            print(f"{outputfile}: the input files have different branches, "
+                  "copying again entry by entry")
+            output_file.Close()
+            output_file = R.TFile.Open(outputfile, "RECREATE")
+            if not output_file or output_file.IsZombie():
+                raise RuntimeError("cannot create the output file")
+            output_tree = chain.CloneTree(-1)
+            nentries = int(output_tree.GetEntries())
         output_tree.Write()
         output_file.Close()
         output_file = None

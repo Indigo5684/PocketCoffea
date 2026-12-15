@@ -28,14 +28,6 @@ pocket\_coffea.workflows.semileptonic\_triggerSF module
    :show-inheritance:
    :undoc-members:
 
-pocket\_coffea.workflows.sf\_lepton\_variations module
-------------------------------------------------------
-
-.. automodule:: pocket_coffea.workflows.sf_lepton_variations
-   :members:
-   :show-inheritance:
-   :undoc-members:
-
 pocket\_coffea.workflows.tthbb\_base\_processor module
 ------------------------------------------------------
 

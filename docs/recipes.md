@@ -649,8 +649,20 @@ The resulting histogram `variation` axis will contain one `<name>Up`/`<name>Down
 declared variation (e.g. `my_custom_weight_multivar_statUp`, `..._systDown`).
 
 :::{note}
-Weights can also be applied to **data** (e.g. data-driven correction factors): list them in
-the `weights` block exactly as for MC. See
+Weights can also be applied to **data** (e.g. data-driven correction factors), but only if they
+are defined with `isMC_only=False`. The default is `isMC_only=True`, as in the examples above,
+and such a weight is not applied to data samples even when listed for them (the Configurator
+warns when a data sample lists one). List the weight in the `weights` block as for MC:
+
+```python
+my_data_weight = WeightLambda.wrap_func(
+    name="my_data_weight",
+    function=lambda params, metadata, events, size, shape_variations: np.ones(size) * 0.9,
+    isMC_only=False,
+)
+```
+
+For a `WeightWrapper` subclass, set the class attribute `isMC_only = False`. See
 `tests/test_full_configs/test_custom_weights/config_weights_data.py`.
 :::
 

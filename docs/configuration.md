@@ -524,7 +524,7 @@ recognised today (see `BaseProcessorABC.process` in `pocket_coffea/workflows/bas
 | `skim_mode` | What gets saved | Object corrections during selection |
 |-------------|-----------------|-------------------------------------|
 | `"skim"` *(default)* | Events passing the `skim` cut list, evaluated on **raw NanoAOD**. | None — skim runs before any calibrator. |
-| `"presel_any_variation"` | Events passing **either** the skim **or** the full event preselection in **at least one** active systematic variation. | The full calibration loop is evaluated in dry-run mode just to compute preselection masks; the events written to disk are the **un-calibrated** ones. |
+| `"presel_any_variation"` | Events passing the skim **and** the full event preselection in **at least one** active systematic variation. | The full calibration loop is evaluated in dry-run mode just to compute preselection masks; the events written to disk are the **un-calibrated** ones. |
 
 In default `"skim"` mode the skim is a pure "drop obviously useless events" stage — fast, loose, and only allowed to
 look at branches that exist before any object correction. This is the standard recipe and what the rest of the
@@ -602,26 +602,29 @@ When not to use it:
 
 #### Output structure & gen-weight rescaling
 
-The main `.coffea` output of a skim run keeps the usual `sum_genweights`, `cutflow` and dataset metadata and adds two
+The main `.coffea` output of a skim run keeps the usual `sum_genweights`, `cutflow` and dataset metadata and adds three
 extra keys:
 
 - `skimmed_files`: `{dataset: [path/to/file_0.root, ...]}` — the new ROOT files produced for each dataset.
 - `nskimmed_events`: `{dataset: [n_events_in_file_0, ...]}` — event counts per chunk file.
+- `sum_genweights_skimmed`: `{dataset: sum}` — for simulation, the sum of the generator weights of the events written.
 
 Each output ROOT file carries an extra branch `skimRescaleGenWeight`, set per-event to
 
 ```
-skimRescaleGenWeight = (original sum_genweight of the input file) / (sum_genweight surviving the skim)
+skimRescaleGenWeight = (sum_genweight of the input chunk) / (sum_genweight of the chunk's events surviving the skim)
 ```
 
 Downstream, when the skim is used as input dataset, the dataset definition JSON **must** carry `isSkim: True` in its
-metadata. The processor reads that flag in `load_metadata` (`base.py:135-137`) and computes `sum_genweights` as
-`sum(skimRescaleGenWeight * genWeight)` instead of `sum(genWeight)`, so the per-dataset normalisation matches the
-unskimmed reference. Forgetting `isSkim: True` will silently under-normalise your MC.
+metadata. The processor reads that flag in `BaseProcessorABC.load_metadata` and, in `BaseProcessorABC.process`,
+computes `sum_genweights` as `sum(skimRescaleGenWeight * genWeight)` instead of `sum(genWeight)`, so the per-dataset
+normalisation matches the unskimmed reference. Forgetting `isSkim: True` silently **over**-normalises your MC, by one
+over the skim efficiency (in generator weights), since the histograms are then divided by the sum of the surviving
+events only.
 
-For chunks that produced zero events the rescale factor is set to 0 (see `export_skimmed_chunk` in `base.py`); these
-chunks contribute 0 to `sum_genweights_skimmed` but are still listed in `skimmed_files` and tracked by the rest of the
-machinery.
+A chunk whose surviving events have a generator-weight sum of 0 gets a rescale factor of 0 (see
+`export_skimmed_chunk`). A chunk with no surviving event writes no file at all and is not listed in `skimmed_files`;
+its contribution to `sum_genweight` is recovered as described below.
 
 ##### Recovering `sum_genweight` for zero-event chunks
 

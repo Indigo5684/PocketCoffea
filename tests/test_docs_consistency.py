@@ -309,3 +309,31 @@ def test_running_page_names_group_outputs_per_period():
     section = page[page.index("### Process datasets separately and group samples"):page.index("### Resubmit failed jobs")]
     assert "output_<group>_<year>.coffea" in section
     assert "output_signal.coffea" not in section
+
+
+def _heading_slugs(page):
+    """The anchors MyST generates for the headings of a page (myst_heading_anchors)."""
+    text = re.sub(r"```.*?```", "", read_page(page), flags=re.S)
+    slugs = set()
+    for heading in re.findall(r"^#{1,5} +(.+?)\s*$", text, re.M):
+        heading = heading.replace("`", "").lower()
+        slugs.add(re.sub(r"\s", "-", re.sub(r"[^\w\s-]", "", heading)))
+        # docutils also gives the section an id with runs of other characters collapsed
+        slugs.add(re.sub(r"[^a-z0-9]+", "-", heading).strip("-"))
+    explicit = re.findall(r"^\((.+?)\)=\s*$", text, re.M)
+    return slugs | set(explicit)
+
+
+def test_docs_heading_links_resolve():
+    conf = (DOCS / "conf.py").read_text()
+    assert re.search(r"^myst_heading_anchors = 5$", conf, re.M)
+    broken = []
+    for path in sorted(DOCS.glob("*.md")):
+        text = re.sub(r"```.*?```", "", path.read_text(), flags=re.S)
+        for target_page, anchor in re.findall(r"\]\((?:\./)?([\w-]*\.md)?#([^)\s]+)\)", text):
+            target = target_page or path.name
+            if not (DOCS / target).exists():
+                continue
+            if anchor not in _heading_slugs(target):
+                broken.append(f"{path.name} -> {target}#{anchor}")
+    assert broken == []

@@ -196,7 +196,7 @@ cut = Cut(name="4j-2b", params={"njet": 4, "nbjet": 2}, function=NjetsNb)
 
 This simple object permits the user to define a parametrized cutting function and then reuse it with different
 parameters. Moreover the `Cut` object is technically implemented to be able to dump it's configuration in the most
-readable way: have a look at [](#configuration-preservation).
+readable way: have a look at [](#analysis-configuration-preservation).
 
 This structure makes possible the creation of **factory methods** to build the `Cut` objects.
 

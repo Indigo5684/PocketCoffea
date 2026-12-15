@@ -767,7 +767,7 @@ The code is available at [pocket_coffea.lib.categorization](pocket_coffea.lib.ca
 
 ## Weights
 
-Weights are handled in PocketCoffea through the `WeightsManager` object (see [API](pocket_coffea.lib.weights_manager.WeightsManager)).
+Weights are handled in PocketCoffea through the `WeightsManager` object (see [API](pocket_coffea.lib.weights.weights_manager.WeightsManager)).
 The configuration file specifies which weight is applied to which sample in which category.
 
 ```python
@@ -841,7 +841,7 @@ If a weight is requested in the configuration, but it doens't exist, the framewo
 ### On-the-flight custom weights
 
 Weights can be created by the user directly in the configuration. It is enough to define a new class deriving from
-[WeightWrapper](pocket_coffea.lib.weights.WeightWrapper) class defined by the framework. 
+[WeightWrapper](pocket_coffea.lib.weights.weights.WeightWrapper) class defined by the framework. 
 
 This wrapper is used to instantiate the weight object for each chunk of data with the corresponding parameters and
 metadata. Doing so the user can customize the weight for different samples and conditions. Moreover the WeightWrapper

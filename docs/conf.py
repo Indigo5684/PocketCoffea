@@ -69,6 +69,9 @@ exclude_patterns = ["_build", "**.ipynb_checkpoints", "Thumbs.db", ".DS_Store", 
 
 myst_number_code_blocks = ["python"]
 
+# Generate the anchors of headings down to level 5, for links like page.md#heading
+myst_heading_anchors = 5
+
 # Optional dependencies that are not installed in the documentation build
 autodoc_mock_imports = ["lhapdf"]
 

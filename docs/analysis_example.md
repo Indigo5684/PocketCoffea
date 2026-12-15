@@ -553,7 +553,7 @@ The common weights defined by the framework are available in `pocket_coffea.lib.
 If the user doesn't provide a list of weight classes, the common ones are used by default. 
 
 :::{tip}
-For more information about Weights customization have a look at the [Configuration](./configuration.md#Weights) docs.
+For more information about Weights customization have a look at the [Configuration](./configuration.md#weights) docs.
 :::
 
 To store also the up and down systematic variations corresponding to a given weight, one can specify it in the ``variations`` dictionary:

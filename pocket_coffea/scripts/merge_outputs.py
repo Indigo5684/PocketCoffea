@@ -7,7 +7,7 @@ from rich.console import Console
 from rich.progress import Progress
 import cloudpickle
 import yaml
-from pocket_coffea.utils.filter_output import compare_dict_types, get_datasets_in_output, remove_datasets_from_output
+from pocket_coffea.utils.filter_output import TypeChecker, get_datasets_in_output, remove_datasets_from_output
 from pocket_coffea.utils.skim import save_skimed_dataset_definition
 from itertools import islice
 from functools import reduce
@@ -24,7 +24,11 @@ def filter_variables(out, patterns):
         out["variables"] = {k: v for k, v in out["variables"].items() if any(fnmatch(k, p) for p in patterns)}
     return out
 
-def merge_group_reduction(output_files, N_reduction=5, cachedir="merge_cache", max_mem_gb=8, verbose=False, variables=None):
+def merge_group_reduction(output_files, N_reduction=5, cachedir="merge_cache", max_mem_gb=8, verbose=False, variables=None,
+                          type_checker=None):
+    # Each output is compared with the types seen so far before it is accumulated
+    if type_checker is None:
+        type_checker = TypeChecker()
     with Progress() as progress:
         task1 = progress.add_task("[cyan]Merging...", total=len(output_files))
     
@@ -37,6 +41,8 @@ def merge_group_reduction(output_files, N_reduction=5, cachedir="merge_cache", m
                     filesize = sum([os.path.getsize(f) for f in batch])/1024**3
                     print(f"File size (on disk) to load: {filesize:.3f} GB")
                 loaded_batch = [filter_variables(load(f), variables) for f in batch]
+                for f, out in zip(batch, loaded_batch):
+                    type_checker.check_or_raise(out, f)
                 batch_acc = accumulate(loaded_batch)
                 del loaded_batch, batch
                 if result is None:
@@ -165,23 +171,6 @@ def merge_outputs(inputfiles, outputfile, jobs_config=None, force=False, replace
         else:
             print(f"Found {ninput} output files.")
 
-        type_mismatches = []
-        # Load the reference file once instead of re-deserializing it for every
-        # comparison (it was reloaded N-1 times, doubling I/O on large campaigns).
-        d0 = load(inputfiles[0])
-        for f in inputfiles[1:]:
-            type_mismatch_found = compare_dict_types(d0, load(f))
-            type_mismatches.append(type_mismatch_found)
-        if any(type_mismatches):
-            print("[red]Type mismatch found between the values of the input dictionaries for the following files:")
-            # type_mismatches has one entry per file compared against the reference,
-            # i.e. it lines up with inputfiles[1:], not the full inputfiles list
-            # (indexing the full list raised IndexError).
-            for f, mism in zip(inputfiles[1:], type_mismatches):
-                if mism:
-                    print(f"    {f}")
-            raise TypeError("Type mismatch found between the values of the input dictionaries. Please check the input files.")
-        
         if cache_dir is None:
             cache_dir = os.path.join(os.path.dirname(os.path.abspath(outputfile)), "merge_cache")
 
@@ -192,10 +181,13 @@ def merge_outputs(inputfiles, outputfile, jobs_config=None, force=False, replace
             base_file, incoming_files = inputfiles[0], list(inputfiles[1:])
             print(f"[blue]--replace: '{base_file}' is the base; {len(incoming_files)} "
                   f"incoming file(s) will replace overlapping datasets.[/]")
+            type_checker = TypeChecker()
             incoming_out = merge_group_reduction(incoming_files, N_reduction=N_reduction, cachedir=cache_dir,
-                                                 max_mem_gb=max_mem_gb, verbose=verbose, variables=variables)
+                                                 max_mem_gb=max_mem_gb, verbose=verbose, variables=variables,
+                                                 type_checker=type_checker)
             datasets_to_replace = get_datasets_in_output(incoming_out)
             base_out = filter_variables(load(base_file), variables)
+            type_checker.check_or_raise(base_out, base_file)
             base_datasets = get_datasets_in_output(base_out)
             replaced = sorted(datasets_to_replace & base_datasets)
             added    = sorted(datasets_to_replace - base_datasets)

@@ -459,6 +459,9 @@ def hadd_skimmed_files(files_list,  outputdir, filter_samples,
     if not dry and root_available:
         with Pool(scaleout) as p:
             results = p.map(partial(do_hadd, overwrite=overwrite), workload)
+            # Let the workers exit: a killed one loses the messages it has not flushed
+            p.close()
+            p.join()
 
         print("\n\n\n")
         for group, r in results:
@@ -536,6 +539,9 @@ for dataset, conf in config.items():
 
 
 failed = [f for f in p.map(do_hadd, workload) if f]
+# Let the workers exit: a killed one loses the messages it has not flushed
+p.close()
+p.join()
 
 print("DONE!")
 print("Failed files:")

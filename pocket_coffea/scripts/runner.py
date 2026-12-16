@@ -475,7 +475,6 @@ def run(cfg,  custom_run_options, fileset, outputdir, test, limit_files, limit_s
         # Save the list of failed jobs
         if len(failed_jobs_list) > 0:
             save_failed_jobs(failed_jobs_list, outputdir)
-            logging.warning(f"{len(failed_jobs_list)} job(s) failed. Failed jobs saved to {os.path.join(outputdir, FAILED_JOBS_FILENAME)}")
         else:
             logging.info("All jobs completed successfully.")
 
@@ -487,6 +486,15 @@ def run(cfg,  custom_run_options, fileset, outputdir, test, limit_files, limit_s
             raise click.ClickException(str(exc)) from exc
         print(f"Saved per-dataset throughput to {run_options['_timeit-dir']}")
 
+    # The outputs of the other datasets are saved, but the run is incomplete
+    if process_separately and failed_jobs_list:
+        executor_factory.close()
+        logging.error(
+            f"{len(failed_jobs_list)} job(s) failed: {', '.join(failed_jobs_list)}. "
+            f"Failed jobs saved to {os.path.join(outputdir, FAILED_JOBS_FILENAME)}. "
+            "To process only these, run the same command with --resubmit-failed."
+        )
+        sys.exit(1)
 
     # If the processor has skimmed NanoAOD, we export a dataset_definition file
     if config.save_skimmed_files and config.do_postprocessing:

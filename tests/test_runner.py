@@ -153,8 +153,8 @@ def _write_data_file(path, nevents):
 
 def test_failed_dataset_is_recorded_and_resubmitted(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     """With --process-separately a dataset that fails is written to failed_jobs.json, the next
-    ones are still processed, and --resubmit-failed runs only the failed one. Offline: local
-    synthetic files; the first dataset fails because its file is missing."""
+    ones are still processed, the run exits with status 1, and --resubmit-failed runs only the
+    failed one. Offline: local synthetic files; the first dataset fails because its file is missing."""
     monkeypatch.chdir(tmp_path)
     nevents = {"DATA_A": 30, "DATA_B": 20}
     files = {dataset: tmp_path / f"{dataset}.root" for dataset in nevents}
@@ -168,7 +168,8 @@ def test_failed_dataset_is_recorded_and_resubmitted(monkeypatch: pytest.MonkeyPa
     outputs = {dataset: tmp_path / "out" / f"output_{dataset}.coffea" for dataset in nevents}
 
     command = "pocket-coffea run --cfg config.py -o out --process-separately --ignore-grid-certificate=True"
-    assert os.system(command) == 0
+    # DATA_A fails, DATA_B is still processed, and the run then ends with an error
+    assert os.waitstatus_to_exitcode(os.system(command)) == 1
     assert json.loads((tmp_path / "out" / "failed_jobs.json").read_text()) == ["DATA_A"]
     assert not outputs["DATA_A"].exists()
     assert load(outputs["DATA_B"])["cutflow"]["baseline"]["DATA_B"]["DATA"]["nominal"] == nevents["DATA_B"]

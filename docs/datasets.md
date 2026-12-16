@@ -129,23 +129,15 @@ disk) instead of being read from DBS. No xrootd redirector prefix is added to th
 `_redirector`/`_local` variants with a prefix are produced for these samples since the files are already local.
 
 A dataset entry must specify either `das_names` or `local_files`, not both. The `-l/--local-prefix`,
-`-as/-bs/-ps/-rs` site-filtering options, `--check`, `-d/--download` and `--append-parents` are not applicable to
-local samples.
+`-as/-bs/-ps/-rs` site-filtering options, `--check` and `-d/--download` are not applicable to local samples.
 
 ## Create the Dataset JSON Files
 
 To build a JSON file with a list of datasets, run the following script:
 
 ```bash
-   ___       _ __   _____       __               __ 
-  / _ )__ __(_) /__/ / _ \___ _/ /____ ____ ___ / /_
- / _  / // / / / _  / // / _ `/ __/ _ `(_-</ -_) __/
-/____/\_,_/_/_/\_,_/____/\_,_/\__/\_,_/___/\__/\__/ 
-                                                   
-
-usage: build_datasets [--help] [--cfg CFG] [-k KEYS [KEYS ...]] [-d] [-o] [-c] [-s] [-l LOCAL_PREFIX] 
-			[-ws WHITELIST_SITE -ws WHITELIST_SITE ...] [-bs BLACKLIST_SITE -bs BLACKLIST_SITES ...] 
-			[-rs REGEX_SITES] [-sort SORTING] [-ir] [-p 8]
+$> pocket-coffea build-datasets --help
+Usage: pocket-coffea build-datasets [OPTIONS]
 
   Build dataset fileset in json format
 
@@ -202,13 +194,13 @@ pocket-coffea build-datasets --cfg datasets/datasets_definitions.json -o -rs 'T[
 Restricting the dataset source to two possible whitelisted sites.
 
 ```bash
-pocket-coffea build-datasets --cfg datasets/datasets_definitions.json -o -ws T3_CH_PSI -ws T2_CH_CSCS
+pocket-coffea build-datasets --cfg datasets/datasets_definitions.json -o -as T3_CH_PSI -as T2_CH_CSCS
 ```
 
-Blacklisting datasets at CERN and requesting the dataset in CH.
+Blacklisting datasets at CERN and requesting the dataset in CH. `-bs` takes exact site names; a pattern goes to `-rs`.
 
-```bash 
-pocket-coffea build-datasets --cfg datasets/datasets_definitions.json -o -bs T0_CH_CERN -bs 'T[123]_CH_\w+' 
+```bash
+pocket-coffea build-datasets --cfg datasets/datasets_definitions.json -o -bs T0_CH_CERN -rs 'T[123]_CH_\w+'
 ```
 It could happen that some files do not exist on any of the whitelisted sites. In this case the script would raise an Exception and crash.
 To avoid this, one could use the `-ir` (`--include-redirector`) option. With this option the redirector prefix will be used in cases when files are not found on any of the whitelisted sites. A warning will be printed as well.

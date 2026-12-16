@@ -381,3 +381,17 @@ def test_running_page_help_lists_every_command_and_run_option():
     for param in run.params:
         for opt in param.opts:
             assert opt in run_help, opt
+
+
+def test_datasets_page_build_datasets_options_exist():
+    from pocket_coffea.scripts.dataset.build_datasets import build_datasets
+
+    options = {opt for param in build_datasets.params for opt in param.opts} | {"-h", "--help"}
+    page = read_page("datasets.md")
+    used = set()
+    for line in _shell_commands("datasets.md", "pocket-coffea build-datasets"):
+        used |= set(re.findall(r"(?<!\S)(--?[a-zA-Z][\w-]*)", line))
+    # options named in the text, as `-x/--long` or `--long`
+    used |= set(re.findall(r"`(--?[a-z][\w-]*)", page))
+    assert used - options == set()
+    assert "-p 8" not in page

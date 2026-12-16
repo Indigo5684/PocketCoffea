@@ -506,3 +506,14 @@ def test_onnx_recipe_keeps_the_dask_lxplus_executor():
         # the executor name selects the default run options the lxplus factory needs
         assert params["executor"] == "dask@lxplus"
     assert "not installed in the singularity container" not in read_page("recipes.md")
+
+
+def test_met_xy_recipe_call_matches_the_signature():
+    import ast
+    import inspect
+
+    from pocket_coffea.lib.jets import met_xy_correction
+
+    code = _code_block_after("recipes.md", "these corrections can be applied using the `met_xy_correction()` function")
+    call = next(n for n in ast.walk(ast.parse(code)) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "met_xy_correction")
+    inspect.signature(met_xy_correction).bind(*call.args)

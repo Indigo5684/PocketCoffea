@@ -783,11 +783,11 @@ Here we describe how to apply certain corrections recommended by CMS POGs.
 ### MET-xy
 From a purely physical point of view, the distribution of the $\phi$-component of the missing transverse momentum (a.k.a. MET) should be uniform due to rotational symmetry. However, for a variety of detector-related reasons, the distribution is not uniform in practice, but shows a sinus-like behavior. To correct this behavior, the x- and y-component of the MET can be altered in accordance to the recommendation of JME. In the PocketCoffea workflow, these corrections can be applied using the `met_xy_correction()` function:
 
-```
+```python
 from pocket_coffea.lib.jets import met_xy_correction
-met_pt_corr, met_phi_corr = met_xy_correction(self.params, self.events, self._year, self._era)
-```  
-Note, that this shift also alters the $p_\mathrm{T}$ component! Also, the corrections are only implemented for Run2 UL (thus far).
+met_pt_corr, met_phi_corr = met_xy_correction(self.params, self.events, "MET", self._year, self._era)
+```
+The third argument is the name of the MET collection to correct (`"MET"` in Run 2 NanoAOD). Note, that this shift also alters the $p_\mathrm{T}$ component! Also, the corrections are only implemented for Run2 UL (thus far).
 
 ### Jet calibration configuration
 

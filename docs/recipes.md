@@ -176,9 +176,9 @@ Follow these instructions to skim the files on EOS:
 
 3. Check the status of the jobs with `pocket-coffea check-jobs -j jobs-dir/skim`.  Optionally activate the automatic resubmitting option to resubmit failed jobs. 
 
-4. Merge the per-job `.coffea` outputs into a single file with `merge-outputs`:
-   ```
-   merge-outputs output_skim_config/output_job_*.coffea -o output_total.coffea
+4. Merge the per-job `.coffea` outputs into a single file with `merge-outputs`, giving it the jobs directory:
+   ```bash
+   pocket-coffea merge-outputs -jc jobs-dir/skim -o output_total.coffea
    ```
    This step is **mandatory**, not optional: each skim job writes a `.coffea` file
    carrying the cutflow and, crucially, the `sum_genweights` of the chunks it processed.
@@ -186,11 +186,15 @@ Follow these instructions to skim the files on EOS:
    **0 events** (an event-less chunk still contributes to the generator-weight sum used for
    the cross-section normalization downstream). The skimmed ROOT files alone do not carry
    this information, so without the merge the normalization of the skimmed dataset would be
-   wrong. The resulting `output_total.coffea` is the input to the next step.
+   wrong. With `-jc`, `merge-outputs` also checks that every job is done, applies the
+   postprocessing (which fills the `datasets_metadata` that the next step reads) and writes
+   `skimmed_dataset_definition.json` in the output directory. The resulting
+   `output_total.coffea` is the input to the next step.
    :::{warning}
-   Merge the **raw** `output_job_*.coffea` files in a single `merge-outputs` call. Re-merging
-   an already-merged file double-rescales the histograms (the `sum_genweights` is not reset
-   between passes), so never feed a merged output back into `merge-outputs`.
+   Merge the raw job outputs with `-jc`. A merge of explicit files (`output_job_*.coffea`) is
+   not postprocessed unless a configurator is passed with `-cfg`, and `hadd-skimmed-files`
+   then stops with `KeyError: 'by_dataset'`. Postprocess only once: passing `-cfg` when merging
+   files that are already postprocessed rescales their histograms a second time.
    :::
    :::{tip}
    To re-run only a few datasets and substitute them into an existing merge, use
@@ -198,14 +202,18 @@ Follow these instructions to skim the files on EOS:
    appears in the remaining (incoming) files is removed from the base before merging, so the
    newer files *replace* rather than *sum with* the base content. For example
    `merge-outputs base.coffea rerun_datasetX_job_*.coffea -o output_total.coffea --replace -f`.
-   As above, use raw (un-postprocessed) outputs and make sure the configurator picked up for
-   postprocessing knows every dataset that survives the replacement.
+   Use raw (un-postprocessed) outputs and pass `-cfg` with the configurator that
+   `jobs_config.yaml` names under `config_pkl_total`, so that the result is postprocessed; it
+   must know every dataset that survives the replacement.
    :::
 
 5. Once done, we usually do an hadd to sum all the small files produced by each saved chunk. An utility script to compute the groups and correctly hadd them is available `pocket-coffea hadd-skimmed-files -fl ../output_total.coffea -o root://eoscms.cern.ch//eos/cms/store/group/phys_higgs/ttHbb/Run3_dileptonic_skim_hadd -e 400000 --dry  -s 6 `
    this script creates some files to be able to send out jobs that runs the hadd for each group of files. Note that it reads the merged `output_total.coffea` produced in the previous step, so the per-chunk event counts and `sum_genweights` are taken from there.
 
-6. From all this process you will get out at the end an updated `dataset_definition_file.json` to be used in your analysis config.
+6. From all this process you get two dataset definitions to use in your analysis config:
+   `skimmed_dataset_definition_hadd.json`, written by `hadd-skimmed-files` in the directory it is run from, with the hadded
+   files, and `skimmed_dataset_definition.json`, written by `merge-outputs -jc` in the output directory, with the
+   skimmed files before the hadd.
 
 ### Minimal skimming configuration
 

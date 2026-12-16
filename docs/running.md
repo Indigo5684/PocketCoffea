@@ -546,8 +546,9 @@ This is currently implemented for the manual-job executors (`condor@lxplus`,
 - Use `dry-run: true` to inspect the generated `jobs_dir/` tree and the submit files
   before sending them to HTCondor.
 - After `condor_submit`, you can monitor the run with `condor_q` and the per-job flag
-  files. To collect outputs, use `pocket-coffea merge-outputs output/output_job_*.coffea`
-  (the wrapper script names outputs `output_job_{i}.coffea` per job).
+  files. To collect outputs, use `pocket-coffea merge-outputs -jc <jobs dir>`, which checks
+  that every job is done, merges the `output_job_{i}.coffea` files and applies the
+  postprocessing (by default it writes `output_merged.coffea` in the output directory).
 - lxplus manual jobs write both HTCondor stdout and stderr to `logs/job_<cluster>.<proc>.out`;
   check-jobs and XRootD recovery inspect only these `.out` files.
 - Each job is self-contained: it ships the pickled `Configurator`

@@ -442,3 +442,20 @@ def test_apptainer_shell_commands_bind_cvmfs_and_name_the_image(page):
         # every -B has a path, and the image is the last argument of the same command
         assert all(b.startswith(("/", "$")) for b in binds), binds
         assert args[-1].startswith("/cvmfs/unpacked.cern.ch/"), args
+
+
+def test_skim_recipe_merges_job_outputs_with_jobs_config():
+    import shlex
+
+    from pocket_coffea.scripts import merge_outputs
+
+    commands = _shell_commands("recipes.md", "pocket-coffea merge-outputs")
+    assert commands
+    for line in commands:
+        args = shlex.split(line)[2:]
+        ctx = merge_outputs.main.make_context("merge-outputs", args)
+        # the job outputs are postprocessed, which -jc does and an explicit-file merge does not
+        assert ctx.params["jobs_config"] and not ctx.params["inputfiles"]
+    page = read_page("recipes.md")
+    assert "dataset_definition_file.json" not in page
+    assert "merge-outputs output/output_job_*.coffea" not in read_page("running.md")

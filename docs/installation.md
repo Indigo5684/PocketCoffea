@@ -57,8 +57,7 @@ built. Please get in touch!
 You can test if the environment has been properly setup by running the `pocket-coffea` CLI. 
 
 ```bash
-$> pocket-coffea 
-pocket-coffea 
+$> pocket-coffea
 
     ____             __        __  ______      ________
    / __ \____  _____/ /_____  / /_/ ____/___  / __/ __/__  ____ _
@@ -67,7 +66,7 @@ pocket-coffea
 /_/    \____/\___/_/|_|\___/\__/\____/\____/_/ /_/  \___/\__,_/
 
 
-Running PocketCoffea version 0.9.6
+Running PocketCoffea version 0.10.0
 - Documentation page:  https://pocketcoffea.readthedocs.io/
 - Repository:          https://github.com/PocketCoffea/PocketCoffea
 

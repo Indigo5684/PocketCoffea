@@ -365,3 +365,19 @@ def test_running_page_run_options_match_defaults():
     shown = yaml.safe_load(_yaml_block_after("running.md", "For example (the `general` and `dask@lxplus` sections):"))
     for section, options in shown.items():
         assert options == defaults[section], section
+
+
+def test_running_page_help_lists_every_command_and_run_option():
+    from pocket_coffea.__main__ import cli
+    from pocket_coffea.scripts.runner import run
+
+    page = read_page("running.md")
+    top = page[page.index("$> pocket-coffea --help"):]
+    top = top[:top.index("```")]
+    assert set(cli.commands) <= set(re.findall(r"^  ([\w-]+)", top.split("Commands:")[1], re.M))
+    assert "--version BOOLEAN" not in top
+    run_help = page[page.index("$> pocket-coffea run --help"):]
+    run_help = run_help[:run_help.index("```")]
+    for param in run.params:
+        for opt in param.opts:
+            assert opt in run_help, opt

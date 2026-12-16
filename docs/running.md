@@ -13,7 +13,7 @@ $> pocket-coffea
 /_/    \____/\___/_/|_|\___/\__/\____/\____/_/ /_/  \___/\__,_/
 
 
-Running PocketCoffea version 0.9.11
+Running PocketCoffea version 0.10.0
 - Documentation page:  https://pocketcoffea.readthedocs.io/
 - Repository:          https://github.com/PocketCoffea/PocketCoffea
 
@@ -23,18 +23,27 @@ Run with --help option for the list of available commands
 
 The commands and their options can be explored directly with the CLI: 
 ```bash
-$> pocket-coffea  --help
+$> pocket-coffea --help
 Usage: pocket-coffea [OPTIONS] COMMAND [ARGS]...
 
 Options:
-  -v, --version BOOLEAN  Print PocketCoffea package version
-  --help                 Show this message and exit.
+  -v, --version  Print PocketCoffea package version
+  --help         Show this message and exit.
 
 Commands:
-  build-datasets      Build dataset fileset in json format
-  hadd-skimmed-files  Regroup skimmed datasets by joining different files...
-  make-plots          Plot histograms produced by PocketCoffea processors
-  run                 Run an analysis on NanoAOD files using PocketCoffea...
+  build-datasets         Build dataset fileset in json format
+  check-jobs
+  dataset-discovery-cli  CLI for interactive dataset discovery.
+  hadd-skimmed-files     Regroup skimmed datasets by joining different...
+  inspect-job            Print the content of a job...
+  make-config            Create a template for an analysis configuration...
+  make-plots
+  merge-columns          Merge chunks of exported columns.
+  merge-outputs          Merge coffea output files
+  plot-cutflow           Plot cutflow histograms from PocketCoffea output...
+  print-parameters       Print the parameters from the PocketCoffea...
+  run                    Run an analysis on NanoAOD files using...
+  split-output           Split coffea output files
 ```
 
 The `run` command is the one used to execute the analysis workflow on the datasets. This is replacing the previous
@@ -60,7 +69,7 @@ scheduling system.
 Assuming that PocketCoffea is installed (for example inside the singularity machine), to run the analysis just use the
 `pocket-coffea run` command:
 
-```bash
+```text
 $> pocket-coffea run --help
 
     ____             __        __  ______      ________
@@ -78,17 +87,22 @@ Options:
   --cfg TEXT                      Config file with parameters specific to the
                                   current run  [required]
   -ro, --custom-run-options TEXT  User provided run options .yaml file
+  --fileset FILE                  JSON fileset that replaces the one of a .pkl
+                                  config (used by condor@lxplus jobs)
   -o, --outputdir TEXT            Output folder  [required]
   -t, --test                      Run with limit 1 interactively
   -lf, --limit-files INTEGER      Limit number of files
+  -ls, --limit-samples INTEGER    Limit number of samples
   -lc, --limit-chunks INTEGER     Limit number of chunks
-  -e, --executor TEXT             Overwrite executor from config (to be used
-                                  only with the --test options)
+  -e, --executor TEXT             Overwrite executor from config (used with
+                                  --test or --timeit)
   -s, --scaleout INTEGER          Overwrite scaleout config
   -c, --chunksize INTEGER         Overwrite chunksize config
   -q, --queue TEXT                Overwrite queue config
   -ll, --loglevel TEXT            Console logging level
   -ps, --process-separately       Process each dataset separately
+  --executor-custom-setup TEXT    Python module to be loaded as custom
+                                  executor setup
   --filter-years TEXT             Filter the data taking period of the
                                   datasets to be processed (comma separated
                                   list)
@@ -98,10 +112,16 @@ Options:
                                   separated list)
   --resubmit-failed               Resubmit only failed jobs from previous run
                                   (requires failed_jobs.json)
-  --executor-custom-setup TEXT    Python module to be loaded as custom
-                                  executor setup
+  --skip-bad-files                Tell Coffea's Runner to skip files that fail
+                                  to open (xrootd timeout, missing file,
+                                  corrupted ROOT header) instead of aborting
+                                  the run. Works for every executor; for
+                                  manual-jobs executors (`condor@*`) it is
+                                  shipped to the inner job via
+                                  inner_run_options.yaml.
+  --timeit                        Measure throughput; automatically select
+                                  files and local chunks
   --help                          Show this message and exit.
-
 ```
 
 To run with a predefined executor just pass the `--executor` option string when calling the the `run` command

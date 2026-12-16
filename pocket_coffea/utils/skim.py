@@ -133,6 +133,11 @@ def apply_skim_sumgenweights_override(accumulator, filesets):
     doesn't carry the new fields — older skim outputs continue to use the
     per-chunk reconstruction.
 
+    The stored totals describe the whole dataset. When the events processed
+    (``cutflow["initial"]``) are not the `nevents` of the metadata, only part of
+    the skim was read: the reconstructed totals, which cover the same events as
+    the histograms, are kept and a warning is logged.
+
     Returns the list of datasets whose totals were overridden, for logging.
     Kept dependency-free (stdlib only) so it can be unit-tested without the
     heavy executor / omegaconf stack.
@@ -145,6 +150,17 @@ def apply_skim_sumgenweights_override(accumulator, filesets):
             continue
         meta = filesets[dataset].get("metadata", {})
         if meta.get("isSkim") not in (True, "True", "true"):
+            continue
+        if "sum_genweights" not in meta and "sum_signOf_genweights" not in meta:
+            continue
+        nprocessed = accumulator.get("cutflow", {}).get("initial", {}).get(dataset)
+        if nprocessed is not None and "nevents" in meta and int(nprocessed) != int(meta["nevents"]):
+            logging.warning(
+                f"[skim] {dataset}: {nprocessed} events processed, but the dataset metadata has nevents={meta['nevents']}. "
+                f"The stored pre-skim sum_genweights ({meta.get('sum_genweights')}) is of the whole dataset, so it is not used: "
+                f"the sum rebuilt from the processed events ({sum_gw[dataset]}) is kept. "
+                "It does not include input chunks with no event passing the skim."
+            )
             continue
         changed = False
         if "sum_genweights" in meta:

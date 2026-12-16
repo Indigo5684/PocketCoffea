@@ -647,9 +647,13 @@ these fields, **replaces** the per-chunk-reconstructed `accumulator["sum_genweig
 override is logged at INFO so the recovery is visible. Older skim outputs that lack the new metadata fields keep using
 the per-chunk reconstruction unchanged.
 
-A useful side effect: running downstream with `--limit-files` against an `isSkim` dataset now normalises histograms to
-the **original** sum_genweight rather than to whatever subset of files happened to be processed — which is the
-physically correct behaviour for cross-section normalisation.
+The stored totals are those of the whole dataset, so they are used only when the whole skim was processed, i.e. when
+`cutflow["initial"]` is equal to the `nevents` of the metadata. If only part of it was read (`--limit-files`,
+`--limit-chunks`, files skipped by `--skip-bad-files`, missing jobs), the sums rebuilt from the processed events are
+kept, so that the histograms and the sum of weights cover the same events, as for a dataset that is not a skim. A
+warning gives both numbers, except with `--limit-files`, which removes the stored totals from the metadata. The rebuilt
+sums do not include the input chunks with no surviving events, and the rebuilt `sum_signOf_genweights` is exact only if
+all the events of a skimmed chunk have the same `|genWeight|`.
 
 #### Practical tips
 

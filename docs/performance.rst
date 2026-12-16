@@ -1,6 +1,25 @@
 Analysis  performance
 =====================
 
+Reading remote files
+--------------------
+
+When a file is read over XRootD, the first chunk processed by a job (or by a worker) reads each branch
+when the analysis first uses it, waiting for the storage every time. The following chunks request all the
+branches used until then together, at their start. To do the same in the first chunk, list the branches in
+the configuration:
+
+.. code-block:: python
+
+    cfg = Configurator(
+        workflow_options={"preload_branches": ["Jet_pt", "Jet_eta", "LHEPdfWeight"]},
+        # ...
+    )
+
+Branches that are not in the file are ignored, and ``"preload_branches": False`` switches the preloading off.
+The compressed branches are kept in memory until they are used. When skimmed files are written, only the
+listed branches are preloaded.
+
 
 
 CPU profiling

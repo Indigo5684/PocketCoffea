@@ -23,6 +23,7 @@ from ..lib.jets import load_jet_factory
 from ..lib.calibrators.calibrators_manager import CalibratorsManager
 from ..utils.skim import uproot_writeable, copy_file, apply_skim_sumgenweights_override, read_skimmed_file
 from ..utils.utils import dump_ak_array
+from ..utils.preload import preload_branches
 from ..utils.metadata import to_bool, resolve_chunk_metadata
 from ..lib.delayed_eval import DelayedEvalBranchManager
 
@@ -708,6 +709,23 @@ class BaseProcessorABC(processor.ProcessorABC, ABC):
                     self.output["processing_metadata"][f"throughput_per_chunk_{k}"][
                         self._sample][self._dataset] = hepc.hist_obj
 
+    def preload_branches(self):
+        '''Request together the branches that this chunk is expected to use, if the
+        file is read over XRootD (see utils/preload.py): those used by the earlier
+        chunks of this process, and those listed in `workflow_options["preload_branches"]`
+        (`False` switches it off).
+        When skimmed files are written only the listed ones are requested: all branches
+        are used then, and holding them together would take too much memory.'''
+        names = (self.workflow_options or {}).get("preload_branches", ())
+        if names is False:
+            return
+        preload_branches(
+            self.events,
+            key=(type(self).__module__, type(self).__qualname__, self._isMC),
+            names=names,
+            learn=not self.cfg.save_skimmed_files,
+        )
+
     def process_empty_chunk(self):
         '''Return the output of a chunk with 0 events without reading any branch.
         The dataset keys are filled with zeros, as for a chunk with no events
@@ -857,6 +875,7 @@ class BaseProcessorABC(processor.ProcessorABC, ABC):
             # Such trees can have only a few branches (no genWeight, PV, ...),
             # so any further access would fail. There is nothing to process.
             return self.process_empty_chunk()
+        self.preload_branches()
         if self._isMC:
             # This is computed before any preselection
             if not self._isSkim:

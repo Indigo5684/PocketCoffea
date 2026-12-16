@@ -526,3 +526,15 @@ def test_law_page_lists_the_datacard_module_and_stat_config_names():
     for name in ("`processes`", "`systematics`", "`data_processes`"):
         assert name in page
     assert "datasets_definition.json" not in page
+
+
+@pytest.mark.parametrize("command", ["build-datasets", "make-plots"])
+def test_analysis_example_help_lists_every_option(command):
+    from pocket_coffea.__main__ import cli
+
+    page = read_page("analysis_example.md")
+    start = page.index(f"$ pocket-coffea {command} --help")
+    help_text = page[start:page.index("```", start)]
+    for param in cli.commands[command].params:
+        for opt in param.opts:
+            assert re.search(rf"(?<![\w-]){re.escape(opt)}(?![\w-])", help_text), opt

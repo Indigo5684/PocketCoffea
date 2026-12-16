@@ -236,31 +236,35 @@ There are more options to specify a regex to filter CMS Tiers or options to whit
 output jsons can be split automatically by year or kept together.
 
 ```bash
-(pocket-coffea) ➜  zmumu git:(main) ✗ pocket-coffea build-datasets  -h
+$ pocket-coffea build-datasets --help
 Usage: pocket-coffea build-datasets [OPTIONS]
 
   Build dataset fileset in json format
 
 Options:
-  --cfg TEXT                   Config file with parameters specific to the
-                               current run  [required]
-  -k, --keys TEXT              Keys of the datasets to be created. If None,
-                               the keys are read from the datasets definition
-                               file.
-  -d, --download               Download datasets from DAS
-  -o, --overwrite              Overwrite existing .json datasets
-  -c, --check                  Check existence of the datasets
-  -s, --split-by-year          Split datasets by year
+  --cfg TEXT                      Config file with parameters specific to the
+                                  current run  [required]
+  -k, --keys TEXT                 Keys of the datasets to be created. If None,
+                                  the keys are read from the datasets
+                                  definition file.
+  -d, --download                  Download datasets from DAS
+  -o, --overwrite                 Overwrite existing .json datasets
+  -c, --check                     Check existence of the datasets
+  -s, --split-by-year             Split datasets by year
   -l, --local-prefix TEXT
-  -ws, --allowlist-sites TEXT  List of sites in whitelist
-  -bs, --blocklist-sites TEXT  List of sites in blacklist
-  -rs, --regex-sites TEXT      example: -rs 'T[123]_(FR|IT|DE|BE|CH|UK)_\w+'
-                               to serve data from sites in Europe.
-  -ir, --include-redirector    Use the redirector path if no site is available
-                               after the specified whitelist, blacklist and
-                               regexes are applied for sites.
+  -as, --allowlist-sites TEXT     List of sites in whitelist
+  -bs, --blocklist-sites TEXT     List of sites in blacklist
+  -ps, --prioritylist-sites TEXT  List of priorities to sort sites (requires
+                                  sort: priority)
+  -rs, --regex-sites TEXT         example: -rs
+                                  'T[123]_(FR|IT|DE|BE|CH|UK)_\w+' to serve
+                                  data from sites in Europe.
+  -sort, --sort-replicas TEXT     Sort replicas (default: geoip).
+  -ir, --include-redirector       Use the redirector path if no site is
+                                  available after the specified whitelist,
+                                  blacklist and regexes are applied for sites.
   -p, --parallelize INTEGER
-  --help                       Show this message and exit.
+  -h, --help                      Show this message and exit.
 ```
 
 
@@ -744,41 +748,54 @@ To produce plots, for each category and variable defined in the configuration a 
 
 ```bash
 $ pocket-coffea make-plots --help
+Usage: pocket-coffea make-plots [OPTIONS]
 
-usage: pocket-coffea make-plots [-h] [--input-dir INPUT_DIR] [--cfg CFG] [-op OVERWRITE_PARAMETERS [OVERWRITE_PARAMETERS ...]] [-o OUTPUTDIR] [-i INPUTFILE] [-j WORKERS] [-oc ONLY_CAT [ONLY_CAT ...]] [-os ONLY_SYST [ONLY_SYST ...]] [-e EXCLUDE_HIST [EXCLUDE_HIST ...]] [-oh ONLY_HIST [ONLY_HIST ...]] [--split-systematics] [--partial-unc-band]
-                     [--overwrite] [--log-x] [--log-y] [--density] [-v VERBOSE]
-
-Plot histograms from coffea file
-
-optional arguments:
-  -h, --help            show this help message and exit
-  --input-dir INPUT_DIR
-                        Directory with coffea files and parameters
-  --cfg CFG             YAML file with all the analysis parameters
-  -op OVERWRITE_PARAMETERS [OVERWRITE_PARAMETERS ...], --overwrite-parameters OVERWRITE_PARAMETERS [OVERWRITE_PARAMETERS ...]
-                        YAML file with plotting parameters to overwrite default parameters
-  -o OUTPUTDIR, --outputdir OUTPUTDIR
-                        Output folder
-  -i INPUTFILE, --inputfile INPUTFILE
-                        Input file
-  -j WORKERS, --workers WORKERS
-                        Number of parallel workers to use for plotting
-  -oc ONLY_CAT [ONLY_CAT ...], --only-cat ONLY_CAT [ONLY_CAT ...]
-                        Filter categories with string
-  -os ONLY_SYST [ONLY_SYST ...], --only-syst ONLY_SYST [ONLY_SYST ...]
-                        Filter systematics with a list of strings
-  -e EXCLUDE_HIST [EXCLUDE_HIST ...], --exclude-hist EXCLUDE_HIST [EXCLUDE_HIST ...]
-                        Exclude histograms with a list of regular expression strings
-  -oh ONLY_HIST [ONLY_HIST ...], --only-hist ONLY_HIST [ONLY_HIST ...]
-                        Filter histograms with a list of regular expression strings
-  --split-systematics   Split systematic uncertainties in the ratio plot
-  --partial-unc-band    Plot only the partial uncertainty band corresponding to the systematics specified as the argument `only_syst`
-  --overwrite, --over   Overwrite plots in output folder
-  --log-x               Set x-axis scale to log
-  --log-y               Set y-axis scale to log
-  --density             Set density parameter to have a normalized plot
-  -v VERBOSE, --verbose VERBOSE
-                        Verbose level for debugging. Higher the number more stuff is printed.
+Options:
+  -inp, --input-dir TEXT          Directory with coffea files and parameters
+  --cfg TEXT                      YAML file with all the analysis parameters
+  -op, --overwrite-parameters TEXT
+                                  YAML file with plotting parameters to
+                                  overwrite default parameters
+  -o, --outputdir TEXT            Output folder
+  -i, --inputfiles TEXT           Input file(s) or patterns
+  -j, --workers INTEGER           Number of parallel workers to use for
+                                  plotting
+  -oc, --only-cat TEXT            Filter categories with string
+  -oy, --only-year TEXT           Filter datataking years with string
+  -os, --only-syst TEXT           Filter systematics with a list of strings
+  -e, --exclude-hist TEXT         Exclude histograms with a list of regular
+                                  expression strings
+  -oh, --only-hist TEXT           Filter histograms with a list of regular
+                                  expression strings
+  --split-systematics             Split systematic uncertainties in the ratio
+                                  plot
+  --partial-unc-band              Plot only the partial uncertainty band
+                                  corresponding to the systematics specified
+                                  as the argument `only_syst`
+  -ns, --no-syst                  Do not include systematics
+  --overwrite, --over             Overwrite plots in output folder
+  --log-x                         Set x-axis scale to log
+  --log-y                         Set y-axis scale to log
+  --density                       Set density parameter to have a normalized
+                                  plot
+  -v, --verbose INTEGER           Verbose level for debugging. Higher the
+                                  number more stuff is printed.
+  --format TEXT                   File format of the output plots
+  --systematics-shifts            Plot the shifts for the systematic
+                                  uncertainties
+  --no-ratio                      Dont plot the ratio
+  --no-systematics-ratio          Plot the ratio of the shifts for the
+                                  systematic uncertainties
+  --compare                       Plot comparison of the samples, instead of
+                                  data/MC
+  --index-file TEXT               Path of the index file to be copied
+                                  recursively in the plots directory and its
+                                  subdirectories
+  --no-cache                      Do not cache the histograms for faster
+                                  plotting
+  --split-by-category             If split-by-category was used during running
+                                  and merging
+  --help                          Show this message and exit.
 ```
 
 

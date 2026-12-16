@@ -300,7 +300,7 @@ group-samples:
     - "DATA_SingleEle"
     - "DATA_SingleMuon"
 ```
-and running the analysis with the command `pocket-coffea run --cfg config.py -ro run_options.yaml --process-separately`, the datasets
+and running the analysis with the command `pocket-coffea run --cfg config.py -o output -ro run_options.yaml --process-separately`, the datasets
 are grouped **per data-taking period**: the analysis processor runs once for each group and period in which the group has datasets,
 and saves one output for each, named `output_<group>_<year>.coffea`. With the samples above for 2017 and 2018, that gives 14 outputs:
 `output_signal_2017.coffea`, `output_signal_2018.coffea`, `output_TTToSemiLeptonic_2017.coffea`, ..., `output_DATA_2018.coffea`.
@@ -871,13 +871,13 @@ the configuration file. The processor is run on two files and at most two chunks
 with `--limit-files` and `--limit-chunks`). If you set the `--process-separately` flag, the datasets are processed separately. Otherwise all datasets are processed at once.
 
 ```bash
-$ pocket-coffea run --cfg config.py --test
+$ pocket-coffea run --cfg config.py -o output_test --test
 ```
 
 If you want to run locally with multiple processes for a fixed number of chunks just use the options:
 
 ```bash
-$ pocket-coffea run --cfg config.py --test -e futures -s 4 --limit-files 10 --limit-chunks 10 
+$ pocket-coffea run --cfg config.py -o output_test --test -e futures -s 4 --limit-files 10 --limit-chunks 10 
 ```
 
 

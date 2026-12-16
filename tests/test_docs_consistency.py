@@ -459,3 +459,20 @@ def test_skim_recipe_merges_job_outputs_with_jobs_config():
     page = read_page("recipes.md")
     assert "dataset_definition_file.json" not in page
     assert "merge-outputs output/output_job_*.coffea" not in read_page("running.md")
+
+
+def test_running_page_run_commands_give_the_output_dir():
+    import shlex
+
+    from pocket_coffea.scripts.runner import run
+
+    page = re.sub(r"```.*?```", "", read_page("running.md"), flags=re.S)
+    commands = [c.strip("`") for c in re.findall(r"`pocket-coffea run --cfg [^`]*`", page)]
+    commands += [line.lstrip("$> ").strip() for line in _shell_commands("running.md", "$ pocket-coffea run")]
+    commands += _shell_commands("running.md", "pocket-coffea run")
+    assert commands
+    for line in commands:
+        args = shlex.split(line)[2:]
+        if "--help" in args or "--fileset" in args:
+            continue
+        run.make_context("run", args)  # raises when -o is missing

@@ -26,7 +26,7 @@ def get_runner(executor, chunksize, maxchunks, skipbadfiles, schema, format, err
     error_log_file : str
         Path to the error log file for logging exceptions.
     exit_on_error : bool, optional
-        If True, exits the program on error after logging. Default is False.
+        If True, raises the error again after logging it. If False, the run returns None. Default is True.
     xrootdtimeout : int, optional
         Timeout in seconds for each XRootD operation (file open and read). Default is 60.
     Returns

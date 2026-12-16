@@ -367,5 +367,5 @@ def _manual_options(tmp_path, **extra):
 
 def test_manual_factory_rejects_existing_directory_for_new_submission(tmp_path):
     (tmp_path / "job").mkdir()
-    with pytest.raises(SystemExit):
+    with pytest.raises(FileExistsError, match=str(tmp_path / "job")):
         _ManualFactory(_manual_options(tmp_path), str(tmp_path))

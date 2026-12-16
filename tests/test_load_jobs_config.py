@@ -6,7 +6,7 @@ import pytest
 import yaml
 
 from pocket_coffea.scripts import check_jobs
-from pocket_coffea.scripts.merge_outputs import merge_outputs
+from pocket_coffea.scripts.merge_outputs import MergeError, merge_outputs
 from pocket_coffea.utils.job_progress import load_job_to_group_map
 
 
@@ -61,9 +61,8 @@ def test_check_jobs_progress_groups(jobs_dir):
     assert load_job_to_group_map(folder) == ({"DY": jobs}, {"DY_2022": jobs})
 
 
-def test_merge_outputs_jobs_config(jobs_dir, capsys):
+def test_merge_outputs_jobs_config(jobs_dir):
     """Excluding the only sample stops the merge right after the file is read."""
     folder, _ = jobs_dir
-    with pytest.raises(SystemExit):
+    with pytest.raises(MergeError, match="No jobs left"):
         merge_outputs([], None, jobs_config=str(folder), exclude_samples=["DY"])
-    assert "No jobs left" in capsys.readouterr().out

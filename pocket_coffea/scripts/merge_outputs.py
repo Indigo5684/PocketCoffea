@@ -34,7 +34,11 @@ def load_filtered(f, variables=None, exclude_datasets=None):
         remove_datasets_from_output(out, exclude_datasets)
     return out
 
-class MergeMemoryExceeded(Exception):
+class MergeError(Exception):
+    '''The merge cannot be done or is not finished; the message says why. The merge-outputs command
+    prints it and exits with status 1.'''
+
+class MergeMemoryExceeded(MergeError):
     '''The merged result did not fit in the allowed memory. It was written in parts to the
     files `fragments`, which together hold every input once and are not postprocessed.'''
     def __init__(self, fragments):
@@ -163,13 +167,12 @@ def append_configs(c1, c2):
     return c1
 
 def merge_outputs(inputfiles, outputfile, jobs_config=None, force=False, replace=False, N_reduction=5, max_mem_gb=None, cache_dir=None, verbose=False, skip_check=False, mark_failed=False, configurator=None, skip_initial_events_check_datasets=None, exclude_samples=None, variables=None):
-    '''Merge coffea output files'''
+    '''Merge coffea output files. Raises MergeError if the merge cannot be done or is not finished.'''
     # Initialised so the "no inputs and no -jc" branch below can test it without
     # NameError (it is only assigned when a jobs_config is provided).
     job_config = None
     if replace and len(inputfiles) == 0:
-        print("[red]--replace only works when merging explicit input files (not with -jc).[/]")
-        exit(1)
+        raise MergeError("--replace only works when merging explicit input files (not with -jc).")
     if jobs_config is not None:
         # check if the user provided the config file or the directory
         if not os.path.isfile(jobs_config):
@@ -191,15 +194,13 @@ def merge_outputs(inputfiles, outputfile, jobs_config=None, force=False, replace
 
     if outputfile is None:
         if jobs_config is None:
-            print("[red]Need to specify outputfile (-o) if no job configuration (-jc) is specified![/]")
-            exit(1)
+            raise MergeError("Need to specify outputfile (-o) if no job configuration (-jc) is specified!")
         else:
             outputfile = os.path.join(job_config['output_dir'], "output_merged.coffea")
             print(f"Setting {outputfile} as output file.")
 
     if os.path.exists(outputfile) and not force:
-        print(f"[red]Output file {outputfile} already exists. Use -f to overwrite it.")
-        exit(1)
+        raise MergeError(f"Output file {outputfile} already exists. Use -f to overwrite it.")
     
     if max_mem_gb is None:
         max_mem_gb = psutil.virtual_memory().available / 1024 ** 3
@@ -220,8 +221,7 @@ def merge_outputs(inputfiles, outputfile, jobs_config=None, force=False, replace
 
         if replace:
             if ninput < 2:
-                print("[red]--replace needs a base file plus at least one incoming file.[/]")
-                exit(1)
+                raise MergeError("--replace needs a base file plus at least one incoming file.")
             base_file, incoming_files = inputfiles[0], list(inputfiles[1:])
             print(f"[blue]--replace: '{base_file}' is the base; {len(incoming_files)} "
                   f"incoming file(s) will replace overlapping datasets.[/]")
@@ -232,7 +232,7 @@ def merge_outputs(inputfiles, outputfile, jobs_config=None, force=False, replace
                                                      type_checker=type_checker)
             except MergeMemoryExceeded as exc:
                 print_how_to_finish(exc.fragments, outputfile, configurator, base_file=base_file, variables=variables, force=force)
-                exit(1)
+                raise
             datasets_to_replace = get_datasets_in_output(incoming_out)
             base_out = filter_variables(load(base_file), variables)
             type_checker.check_or_raise(base_out, base_file)
@@ -251,7 +251,7 @@ def merge_outputs(inputfiles, outputfile, jobs_config=None, force=False, replace
                                                    max_mem_gb=max_mem_gb, verbose=verbose, variables=variables)
             except MergeMemoryExceeded as exc:
                 print_how_to_finish(exc.fragments, outputfile, configurator, variables=variables, force=force)
-                exit(1)
+                raise
 
         # Explicit-file merges are NOT postprocessed by default: their inputs are
         # assumed to be already-postprocessed outputs (e.g. per-dataset merged
@@ -279,8 +279,7 @@ def merge_outputs(inputfiles, outputfile, jobs_config=None, force=False, replace
 
     else:
         if job_config is None:
-            print("[red]No input files provided nor job configuration file[/]")
-            exit(1)
+            raise MergeError("No input files provided nor job configuration file")
         jobs_list = job_config['jobs_list']
         exclude_datasets = None
         if exclude_samples:
@@ -300,8 +299,7 @@ def merge_outputs(inputfiles, outputfile, jobs_config=None, force=False, replace
                 print(f"[yellow]{len(mixed)} job(s) also hold other samples and are kept; the datasets of the "
                       f"excluded samples are removed from their outputs: {mixed}[/]")
             if not kept:
-                print("[red]No jobs left after --exclude-samples.[/]")
-                exit(1)
+                raise MergeError("No jobs left after --exclude-samples.")
             jobs_list = kept
         alldone = True
         output_files = []
@@ -350,8 +348,7 @@ def merge_outputs(inputfiles, outputfile, jobs_config=None, force=False, replace
                 progress.update(task_, advance=1)
 
         if not alldone and not skip_check:
-            print(f"[red]Not all jobs are done yet. {nfailed} jobs are incomplete. Use [i]--skip-check[/] to force merging.[/]")
-            exit(1)
+            raise MergeError(f"Not all jobs are done yet. {nfailed} jobs are incomplete. Use --skip-check to force merging.")
         if alldone:
             print(f"[green]All jobs are done[/]")
         elif skip_check:
@@ -426,9 +423,8 @@ def merge_outputs(inputfiles, outputfile, jobs_config=None, force=False, replace
             del total_output
 
         if unfinished:
-            print(f"[red]{len(unfinished)} of {len(output_file_bunches)} merged output(s) were not written because of the "
-                  f"memory limit: {unfinished}. See above how to finish them.[/]")
-            exit(1)
+            raise MergeError(f"{len(unfinished)} of {len(output_file_bunches)} merged output(s) were not written because of the "
+                             f"memory limit: {unfinished}. See above how to finish them.")
         print(f"[green]Done![/]")
         print(f"Now make plots with [yellow]make-plots -inp {job_config['output_dir']}[/]")
 
@@ -552,9 +548,12 @@ def merge_outputs(inputfiles, outputfile, jobs_config=None, force=False, replace
 
 def main(inputfiles, outputfile, jobs_config, force, replace, reduction, max_mem_gb, cache_dir, verbose, skip_check, mark_failed, configurator, skip_initial_events_check_datasets, exclude_samples, variables):
     '''Merge coffea output files'''
-    merge_outputs(inputfiles, outputfile, jobs_config, force, replace, reduction, max_mem_gb, cache_dir, verbose, skip_check, mark_failed, configurator, list(skip_initial_events_check_datasets),
-                  exclude_samples=exclude_samples.split(",") if exclude_samples else None,
-                  variables=variables.split(",") if variables else None)
+    try:
+        merge_outputs(inputfiles, outputfile, jobs_config, force, replace, reduction, max_mem_gb, cache_dir, verbose, skip_check, mark_failed, configurator, list(skip_initial_events_check_datasets),
+                      exclude_samples=exclude_samples.split(",") if exclude_samples else None,
+                      variables=variables.split(",") if variables else None)
+    except MergeError as error:
+        raise click.ClickException(str(error)) from error
 
 if __name__ == "__main__":
     main()

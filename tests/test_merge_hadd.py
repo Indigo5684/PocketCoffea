@@ -70,12 +70,11 @@ def test_do_hadd_does_not_nameerror_on_R(tmp_path):
     assert result == (out, 0)
 
 
-def test_merge_outputs_no_inputs_no_config_exits_cleanly(tmp_path):
+def test_merge_outputs_no_inputs_no_config_raises(tmp_path):
     import pocket_coffea.scripts.merge_outputs as mo
 
-    # Previously this raised NameError on the unset job_config; it should now print a
-    # message and exit(1).
-    with pytest.raises(SystemExit):
+    # Previously this raised NameError on the unset job_config
+    with pytest.raises(mo.MergeError, match="No input files"):
         mo.merge_outputs([], str(tmp_path / "out.coffea"), jobs_config=None, force=True)
 
 

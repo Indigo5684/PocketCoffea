@@ -70,6 +70,10 @@ def write_inner_run_options(jobs_dir, run_options, whitelist=INNER_RUN_OPTIONS_W
     return yaml_path
 
 
+class JobsDirExistsError(FileExistsError):
+    """The jobs directory of a new submission is already there."""
+
+
 def render_condor_submit(template, rows, executor):
     """Render the current-format submit template for one or more jobs."""
     columns = ("PROC", "QUEUE", "CHUNKSIZE", "CPUS", "MEMORY")
@@ -88,8 +92,7 @@ class ExecutorFactoryManualABC(ABC):
         self.job_name = run_options.get("job-name", "job")
         self.jobs_dir = os.path.join(run_options.get("jobs-dir", outputdir), self.job_name)
         if os.path.exists(self.jobs_dir):
-            print(f"Jobs directory {self.jobs_dir} already exists. Please clean it up before running the jobs.")
-            exit(1)
+            raise JobsDirExistsError(f"Jobs directory {self.jobs_dir} already exists. Please clean it up before running the jobs.")
         os.makedirs(self.jobs_dir)
         self.setup()
         # If handles_submission == True, the executor is responsible for submitting the job

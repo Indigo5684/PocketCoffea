@@ -298,7 +298,10 @@ def run(cfg,  custom_run_options, fileset, outputdir, test, limit_files, limit_s
         wait_until(run_options["starting-time"])
 
     # Load the executor class from the lib and instantiate it
-    executor_factory = executors_lib.get_executor_factory(executor_name, run_options=run_options, outputdir=outputdir)
+    try:
+        executor_factory = executors_lib.get_executor_factory(executor_name, run_options=run_options, outputdir=outputdir)
+    except executors_manual_jobs.JobsDirExistsError as exc:
+        raise click.ClickException(str(exc)) from exc
     # Check the type of the executor_factory
     if not (isinstance(executor_factory, executors_base.ExecutorFactoryABC) or
             isinstance(executor_factory, executors_manual_jobs.ExecutorFactoryManualABC)):

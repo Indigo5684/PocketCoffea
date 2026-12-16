@@ -75,6 +75,7 @@ print-parameters="pocket_coffea.scripts.print_parameters:print_parameters"
 make-config="pocket_coffea.scripts.make_config:make_config"
 check-jobs="pocket_coffea.scripts.check_jobs:check_jobs"
 inspect-job="pocket_coffea.scripts.inspect_job:inspect_job"
+merge-columns="pocket_coffea.scripts.merge_columns:main"
 
 # [tool.flake8]
 # extend-ignore = ["E203", "E501", "E722", "B950"]

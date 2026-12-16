@@ -227,6 +227,10 @@ cfg = Configurator(
 - The `jsons` key contains the list of dataset definition file to consider as inputs
 - The `filter` dictionary gives the user the possibility to filter on the fly the desidered samples to include or
   exclude from the full list taken from the jsons files. Samples can be filtered by name of by year.
+- The datasets that pass the filter are checked for duplicates. The configuration is refused if two files of `jsons`
+  define the same dataset name with different content, or if a file is listed more than once for the same sample and
+  year (in one dataset or in two), because its events would be counted twice. A file in datasets of different samples, or
+  in data of different years, gives a warning. MC files used for more than one year are allowed.
   
 - `subsamples` makes possible to define cuts splitting the events in multiple sub-samples. See
   the [datasets](./datasets.md) page for a more in-depth definition of them. A list of Cut objects is used to define the

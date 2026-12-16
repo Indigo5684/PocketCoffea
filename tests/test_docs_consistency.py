@@ -287,3 +287,18 @@ def test_plot_cutflow_commands_parse():
         args = shlex.split(line)[1:]
         # make_context parses the options without running the command
         plot_cutflow.make_context("plot-cutflow", args)
+
+
+def test_statistical_analysis_page_lists_every_datacard_argument():
+    import inspect
+
+    from pocket_coffea.utils.stat.combine import Datacard
+
+    page = read_page("statistical_analysis.md")
+    documented = set(re.findall(r"^\| `(\w+)`", page, re.M))
+    arguments = set(inspect.signature(Datacard.__init__).parameters) - {"self"}
+    assert arguments - documented == set()
+    # the shape-only section is part of the page, not an HTML comment
+    assert "<!-- ### Shape-only" not in page
+    for helper in ("add_norm_variation", "add_binwise_variation", "rescale_histograms"):
+        assert helper in page

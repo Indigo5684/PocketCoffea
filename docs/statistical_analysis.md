@@ -356,6 +356,10 @@ One `Datacard` is built per category. The constructor signature is:
 | `bin_prefix`        | optional prefix for the Combine bin name.                                                               |
 | `bin_suffix`        | optional suffix; defaults to `"_".join(years)`. The bin name is `[prefix_]category[_suffix]`.           |
 | `verbose`           | `True` (default) prints diagnostics about skipped datasets / missing variations.                        |
+| `shape_only_for_rateparam` | `False` (default). If `True`, the shape systematics of `has_rateParam=True` processes are made shape-only (see below). |
+| `rateparam_norm_categories` | categories over which the shape-only factor is summed; default: every category of the input axis.     |
+| `rateparam_norm_histograms` | histograms (`{sample: {dataset: hist}}`) of a variable filled in every norm category, used only for the shape-only factor; default: the card's own `histograms`. |
+| `data_variations`   | `{data sample: variation}`: the entry of the `variation` axis used for the data of that sample; default `"nominal"`. |
 
 ```python
 datacards = {}
@@ -392,19 +396,11 @@ Pass `mcstat=False` to disable it, or a dict to override the values.
 A `rateParam` is emitted automatically for every **non-signal** process declared
 with `has_rateParam=True`, as `SF_<name> rateParam * <name>_<year> 1 [0,5]`.
 
-> **Formatting caveat.** The card columns are padded by process-name length. When
-> processes carry long per-year suffixes the `rate`/systematic columns can render
-> tightly; you may want to post-process the written card to widen the spacing.
-> This is cosmetic — `combineCards.py`/`text2workspace.py` parse the card
-> regardless.
+`DataProcess(..., round_counts=True)` rounds the data templates to integers (with
+the variance set to the rounded value); without it, a data template with
+non-integer bin contents only raises a warning.
 
-<!-- ### Shape-only systematics for rateParam processes (extended feature)
-
-> **Availability:** the `shape_only_for_rateparam` / `rateparam_norm_categories`
-> arguments seen in some configs are **not present in the `Datacard` constructor
-> on this branch** — passing them here raises `TypeError`. They belong to a newer
-> revision of `utils/stat/combine.py`. The description below documents the
-> intended behaviour for when that revision is in use.
+### Shape-only systematics for rateParam processes
 
 When a process carries a free `rateParam`, its overall normalization already
 floats, so the *normalization component* of any `shape` systematic on it is
@@ -416,7 +412,53 @@ normalization factor `Σnominal / Σvaried` is computed per
 `(process, datacard_name, shift)`, summed flow-inclusive over
 `rateparam_norm_categories` × the process's applicable years. Pass the explicit
 list of fit categories as `rateparam_norm_categories` when the coffea output also
-contains non-fit categories. -->
+contains non-fit categories.
+
+Because the totals include the under/overflow bins, they do not depend on the
+binning of the card's variable, so every per-category card derives the same
+factor. The histograms used for the totals must be filled in every norm category:
+when the card's variable is restricted with `only_categories`, pass
+`rateparam_norm_histograms=df["variables"]["nJets"]` (any variable filled
+everywhere); a missing category raises a `ValueError` naming that option.
+
+```python
+datacard = Datacard(
+    # ... as above
+    shape_only_for_rateparam=True,
+    rateparam_norm_categories=["SR", "CR1", "CR2"],
+)
+```
+
+### Artificial variations and rescaling
+
+`pocket_coffea.utils.stat.shape_manipulation` has three helpers that act on the
+coffea histograms (`{sample: {dataset: hist}}`) **before** the `Datacard` is
+built. Each returns a new dict; samples that are not touched are shared by
+reference. All three take `datasets=[...]` to restrict the change, e.g. to one
+year's datasets from `datasets_metadata["by_datataking_period"][year][sample]`.
+
+- `add_norm_variation(histograms, variation_name, samples, scale_by_category, default_scale=1.0, down_mode="nominal", datasets=None)`:
+  adds `{variation_name}Up`/`Down` to the `variation` axis; `Up` is the nominal
+  scaled by one factor per category (flow bins included).
+- `add_binwise_variation(histograms, variation_name, samples, weights_by_category, default_weight=1.0, down_mode="nominal", preserve_norm=False, datasets=None)`:
+  `Up` is the nominal reweighted bin by bin along the variable axis, with one array
+  of weights per category (of length `axis.size`, or `axis.extent` to weight the
+  flow bins too), given for the binning *before* the `bins_edges` rebinning.
+  `preserve_norm=True` rescales each varied template to the nominal yield, giving a
+  pure shape variation.
+- `rescale_histograms(histograms, samples, scale, datasets=None)`: multiplies the
+  histograms themselves (every category, nominal and variations) by one factor; no
+  variation entry is added.
+
+For both variation helpers `Down` is the nominal by default (one-sided);
+`down_mode="mirror"` divides by the factors instead. Declare the new variation as
+a regular `shape` `SystematicUncertainty` with the same name; samples of the
+process that do not carry it fall back to nominal. Calling a helper again with
+the same `variation_name` on other datasets (e.g. another year) composes; an
+overlap raises. With `has_rateParam=True` and `shape_only_for_rateparam=True`,
+only the *relative* differences between categories survive (equal factors
+everywhere are a no-op); see the docstring of `add_binwise_variation` for the
+condition under which the per-bin weights of different cards give the same factor.
 
 ---
 

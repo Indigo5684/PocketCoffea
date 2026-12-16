@@ -1283,7 +1283,7 @@ The same [warnings](#merge-regressed-and-standard-jet-pt) about `merge_collectio
 
 This example shows running on CERN lxplus and assumes a prior understanding of how to load and use an ML model with onnxruntime. For more examples see the executors in the ttHbb analysis [here](https://github.com/PocketCoffea/AnalysisConfigs/tree/main/configs/ttHbb/semileptonic/common/executors)
 
-At the time of writing, `onnxruntime` is not installed in the singularity container, which means that you will need to run with a custom environment. Instructions for this are given in [Running the analysis](./running.md)
+`onnxruntime` is installed in the PocketCoffea image; if you run in your own environment, install it there (see [Running the analysis](./running.md)).
 
 The following code is a custom executor which is meant to be filled in with details such as the path to the `model.onnx` file and options used in the `InferenceSession`.
 ```python
@@ -1361,9 +1361,12 @@ def process_extra_after_presel():
         # inputs and options
     )
 ```
-To run with the custom executor, assuming the file is called `custom_executor.py`, one replaces `--executor dask@lxplus` with `--executor-custom-setup custom_executor.py` for example:
-```
-pocket-coffea run --cfg myConfig.py -o outputDir -ro run_options.yaml --executor-custom-setup custom_executor.py
+To run with the custom executor, assuming the file is called `custom_executor.py`, keep `--executor dask@lxplus` and add
+`--executor-custom-setup custom_executor.py`. The executor name still selects the default run options (the factory above
+extends the lxplus dask factory, which needs the `dask@lxplus` defaults such as `worker-image` and `queue`), while the
+custom module replaces the site's factory:
+```bash
+pocket-coffea run --cfg myConfig.py -o outputDir -ro run_options.yaml --executor dask@lxplus --executor-custom-setup custom_executor.py
 ```
 
 Lastly, the custom executor will print a lot of `INFO` level log messages which are suppressed when running with the built-in pocket-coffea executors. To suppress these for all executors, create a file `~/.config/dask/logging.yaml` and add the following:

@@ -492,3 +492,17 @@ def test_custom_executor_example_loads_from_its_path(tmp_path):
     run_options = {**defaults["general"], "ignore-grid-certificate": True}
     factory = module.get_executor_factory("iterative", run_options=run_options, outputdir=str(tmp_path))
     assert factory is not None
+
+
+def test_onnx_recipe_keeps_the_dask_lxplus_executor():
+    import shlex
+
+    from pocket_coffea.scripts.runner import run
+
+    commands = [c for c in _shell_commands("recipes.md", "pocket-coffea run") if "--executor-custom-setup" in c]
+    assert commands
+    for line in commands:
+        params = run.make_context("run", shlex.split(line)[2:]).params
+        # the executor name selects the default run options the lxplus factory needs
+        assert params["executor"] == "dask@lxplus"
+    assert "not installed in the singularity container" not in read_page("recipes.md")

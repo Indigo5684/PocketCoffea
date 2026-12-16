@@ -69,6 +69,9 @@ exclude_patterns = ["_build", "**.ipynb_checkpoints", "Thumbs.db", ".DS_Store", 
 
 myst_number_code_blocks = ["python"]
 
+# Optional dependencies that are not installed in the documentation build
+autodoc_mock_imports = ["lhapdf"]
+
 # -- Options for HTML output -------------------------------------------------
 
 # The theme to use for HTML and HTML Help pages.  See the documentation for
@@ -101,6 +104,20 @@ def prepare(app):
     shutil.copy(outer / contributing, inner / "contributing.md")
 
 
+def run_apidoc(app):
+    """Regenerate the API reference pages (docs/modules) from the package."""
+    from sphinx.ext import apidoc
+
+    modules = DIR / "modules"
+    shutil.rmtree(modules, ignore_errors=True)
+    package = BASEDIR / "pocket_coffea"
+    apidoc.main([
+        "-o", str(modules), str(package),
+        # one-off script that reads a local file when imported
+        str(package / "scripts" / "pileup_corrlib.py"),
+    ])
+
+
 def clean_up(app, exception):
     inner = DIR
     os.unlink(inner / "contributing.md")
@@ -110,6 +127,9 @@ def setup(app):
 
     # Copy the file in
     app.connect("builder-inited", prepare)
+
+    # Generate the API reference
+    app.connect("builder-inited", run_apidoc)
 
     # Clean up the generated file
     app.connect("build-finished", clean_up)

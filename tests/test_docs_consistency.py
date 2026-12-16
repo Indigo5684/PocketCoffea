@@ -517,3 +517,12 @@ def test_met_xy_recipe_call_matches_the_signature():
     code = _code_block_after("recipes.md", "these corrections can be applied using the `met_xy_correction()` function")
     call = next(n for n in ast.walk(ast.parse(code)) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "met_xy_correction")
     inspect.signature(met_xy_correction).bind(*call.args)
+
+
+def test_law_page_lists_the_datacard_module_and_stat_config_names():
+    page = read_page("law_tasks.md")
+    modules = re.search(r"^\[modules\](.*?)```", page, re.S | re.M).group(1)
+    assert "pocket_coffea.law_tasks.tasks.datacard" in modules
+    for name in ("`processes`", "`systematics`", "`data_processes`"):
+        assert name in page
+    assert "datasets_definition.json" not in page

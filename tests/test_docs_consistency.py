@@ -395,3 +395,25 @@ def test_datasets_page_build_datasets_options_exist():
     used |= set(re.findall(r"`(--?[a-z][\w-]*)", page))
     assert used - options == set()
     assert "-p 8" not in page
+
+
+def test_performance_page_profiling_command_runs(tmp_path):
+    import shlex
+    import subprocess
+    import sys
+
+    page = read_page("performance.rst")
+    commands = [line.strip() for line in page.splitlines() if "-m cProfile" in line]
+    assert len(commands) == 1
+    args = shlex.split(commands[0])
+    assert args[:2] == ["python", "-m"]
+    assert "scripts/runner.py" not in page
+    profile = tmp_path / "output.prof"
+    run_args = args[args.index("run") + 1:]
+    assert "-o" in run_args
+    # The page's command up to the run options, asking for the help only
+    command = [sys.executable] + args[1:args.index("run") + 1] + ["--help"]
+    command[command.index("profiling/output.prof")] = str(profile)
+    result = subprocess.run(command, capture_output=True, text=True, cwd=tmp_path)
+    assert result.returncode == 0, result.stderr[-2000:]
+    assert profile.exists()

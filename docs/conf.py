@@ -117,6 +117,8 @@ def run_apidoc(app):
     shutil.rmtree(modules, ignore_errors=True)
     package = BASEDIR / "pocket_coffea"
     apidoc.main([
+        # api.rst lists the subpackages itself: no modules.rst
+        "--no-toc",
         "-o", str(modules), str(package),
         # one-off script that reads a local file when imported
         str(package / "scripts" / "pileup_corrlib.py"),
@@ -129,6 +131,8 @@ def run_apidoc(app):
         str(package / "lib" / "weights" / "test_weights_mechanism.py"),
         str(package / "workflows" / "sf_lepton_variations.py"),
     ])
+    # ... and no page for the top-level package, which holds only the subpackages
+    (modules / "pocket_coffea.rst").unlink()
 
 
 def drop_luigi_docstrings(app, what, name, obj, options, lines):

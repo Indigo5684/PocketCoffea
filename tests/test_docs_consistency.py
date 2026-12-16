@@ -352,6 +352,14 @@ def test_every_page_is_in_the_index_toctree():
     assert pages - listed - {"index.md"} == set()
 
 
+def test_api_page_lists_every_subpackage():
+    package = DOCS.parent / "pocket_coffea"
+    listed = re.findall(r"^ +modules/pocket_coffea\.(\w+)$", read_page("api.rst"), re.M)
+    assert listed == sorted(p.parent.name for p in package.glob("*/__init__.py"))
+    # conf.py drops the page of the top-level package, where a public module at that level would be documented
+    assert [p.name for p in package.glob("*.py") if not p.name.startswith("_")] == []
+
+
 def test_recipes_page_has_no_repeated_section():
     headings = re.findall(r"^#{2,4} .+$", re.sub(r"```.*?```", "", read_page("recipes.md"), flags=re.S), re.M)
     repeated = {h for h in headings if headings.count(h) > 1}

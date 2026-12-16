@@ -476,3 +476,19 @@ def test_running_page_run_commands_give_the_output_dir():
         if "--help" in args or "--fileset" in args:
             continue
         run.make_context("run", args)  # raises when -o is missing
+
+
+def test_custom_executor_example_loads_from_its_path(tmp_path):
+    from pocket_coffea.utils.utils import path_import
+
+    code = _code_block_after("running.md", "The factory returns an instance of a Executor that is passed to the coffea Runner.")
+    assert "def get_executor_factory" in code
+    module_file = tmp_path / "my_custom_executor.py"
+    module_file.write_text(code)
+    module = path_import(str(module_file))  # how the runner loads --executor-custom-setup
+    import yaml
+
+    defaults = yaml.safe_load((DOCS.parent / "pocket_coffea" / "parameters" / "executor_options_defaults.yaml").read_text())
+    run_options = {**defaults["general"], "ignore-grid-certificate": True}
+    factory = module.get_executor_factory("iterative", run_options=run_options, outputdir=str(tmp_path))
+    assert factory is not None

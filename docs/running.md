@@ -899,7 +899,7 @@ The factory returns an instance of a Executor that is passed to the coffea Runne
 # custom executor defined in my_custom_executor.py by the user
 
 from pocket_coffea.executors.executors_base import ExecutorFactoryABC
-from .executors_base import IterativeExecutorFactory, FuturesExecutorFactory
+from pocket_coffea.executors.executors_base import IterativeExecutorFactory, FuturesExecutorFactory
 
 from coffea import processor as coffea_processor
 
@@ -937,7 +937,9 @@ def get_executor_factory(executor_name, **kwargs):
         return ExecutorFactoryCustom(**kwargs)
 ```
 
-The user's module must implement a `get_executor_factory(string, run_options)` method which returns the instantiated Executor. 
+The user's module must implement a `get_executor_factory(executor_name, run_options, outputdir)` function which returns
+the instantiated executor factory; the runner passes `run_options` and `outputdir` as keyword arguments. The module is
+loaded from its path, not as part of a package, so it must use absolute imports.
 
 The module is then used like this:
 

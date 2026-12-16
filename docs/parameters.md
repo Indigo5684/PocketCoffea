@@ -89,10 +89,10 @@ flags, btagging working points. The user can get a copy of the default set of pa
 from pocket_coffea.parameters import defaults
 
 default_parameters = defaults.get_default_parameters(
-    groups_tags={
+    group_tags={
         "EGM": {
             "Run3-22CDSep23-Summer22-NanoAODv12": "2025-10-11",
-            "Run3-24CDEReprocessingFGHIPrompt-Summer24-NanoAODv15/": "2025-10-22",
+            "Run3-24CDEReprocessingFGHIPrompt-Summer24-NanoAODv15": "2025-10-22",
         },
         "JME": {
             "Run3-22CDSep23-Summer22-NanoAODv12": "2025-10-11",
@@ -150,7 +150,7 @@ The default parameters resolve the location of the json files stored on cvfms by
 
 The resolution of the cvmfs file path goes as following:
 - If a tag is not specified, it is setup when requesting the default parameters:
-  -  If the group is specified in the `groups_tags` input of the `get_default_parameters()` dictionary, and the requested period is specified in the dictionary,  the specified **tag** is used for the all metadata files of that group for the requested period.
+  -  If the group is specified in the `group_tags` input of the `get_default_parameters()` dictionary, and the requested period is specified in the dictionary,  the specified **tag** is used for the all metadata files of that group for the requested period.
   - If the group is not specified, the **latest** version of the metadata is used. 
 
 - If the tag is specified, it won't be overwritten.
@@ -173,8 +173,8 @@ from pocket_coffea.parameters import defaults
 
 default_parameters = defaults.get_default_parameters()
 # Now the user can customize the params as a dictionary
-a["custom_param"] = {"2018": 3.45, "2017": [2, 3, 4, 5]}
-a.custom_param
+default_parameters["custom_param"] = {"2018": 3.45, "2017": [2, 3, 4, 5]}
+default_parameters.custom_param
 # {'2018': 3.45, '2017': [2, 3, 4, 5]}
 ```
 

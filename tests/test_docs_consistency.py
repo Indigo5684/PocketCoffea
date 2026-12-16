@@ -206,3 +206,13 @@ def test_configuration_page_lists_every_common_weight():
     section = page[start: page.index("### On-the-flight custom weights")]
     documented = set(re.findall(r"\*\*(\w+)\*\*", section))
     assert {w.name for w in common_weights} <= documented, {w.name for w in common_weights} - documented
+
+
+def test_parameters_page_snippets_run(default_parameters):
+    from pocket_coffea.parameters import defaults
+
+    page = read_page("parameters.md")
+    get_call = re.search(r"default_parameters = defaults\.get_default_parameters\((.*?)\n\)\n", page, re.S).group(1)
+    exec(f"defaults.get_default_parameters({get_call}\n)", {"defaults": defaults})
+
+    exec(_code_block_after("parameters.md", "The most direct way to modify parameters"), {})

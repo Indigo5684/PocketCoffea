@@ -248,7 +248,7 @@ In case one wants to save intermediate outputs, it is possible to run with the `
 is processed separately and an independent output `output_{dataset}.coffea` is saved for each dataset.
 
 In case several datasets need to be processed with the `--process-separately` option, there is the additional possibility to group datasets
-belonging to the same sample, process them together and save an output `output_{group}.coffea` for each group.
+belonging to the same sample, process them together and save an output `output_{group}_{year}.coffea` for each group and data-taking period.
 To group samples during processing it is sufficient to add an extra entry to the custom `run_options.yaml` file passed to `pocket-coffea run`,
 defining the dictionary `group-samples`. Each key in this dictionary corresponds to the group name, and the values of the dictionary are lists
 of samples.
@@ -277,18 +277,20 @@ group-samples:
     - "DATA_SingleEle"
     - "DATA_SingleMuon"
 ```
-and running the analysis with the command `pocket-coffea run --cfg config.py -ro run_options.yaml --process-separately`, will result in running
-the analysis processor sequentially for 7 times, saving 7 independent outputs: `output_signal.coffea`, `output_TTToSemiLeptonic.coffea`, `output_TTbbSemiLeptonic.coffea`,
-`output_TTTo2L2Nu_SingleTop.coffea`, `output_VJets.coffea`, `output_VV_TTV.coffea` and `output_DATA.coffea`.
-For example, the output file `output_signal.coffea` file will contain the output obtained by processing the datasets of the samples `ttHTobb` and `ttHTobb_ttToSemiLep`,
-for all the data-taking years specified in the `datasets["filter"]["year"]` dictionary in the constructor of the Configurator.
+and running the analysis with the command `pocket-coffea run --cfg config.py -ro run_options.yaml --process-separately`, the datasets
+are grouped **per data-taking period**: the analysis processor runs once for each group and period in which the group has datasets,
+and saves one output for each, named `output_<group>_<year>.coffea`. With the samples above for 2017 and 2018, that gives 14 outputs:
+`output_signal_2017.coffea`, `output_signal_2018.coffea`, `output_TTToSemiLeptonic_2017.coffea`, ..., `output_DATA_2018.coffea`.
+For example, `output_signal_2018.coffea` contains the output obtained by processing the 2018 datasets of the samples `ttHTobb` and `ttHTobb_ttToSemiLep`.
+A dataset whose sample is in no group is processed on its own and saved as `output_<dataset>.coffea`.
+The same names (`<group>_<year>` or `<dataset>`) are the ones written in `failed_jobs.json`.
 
 ### Resubmit failed jobs
 
 When running with `--process-separately`, any dataset or group that fails during processing is automatically tracked. After the run completes, the names of all failed datasets/groups are saved to `failed_jobs.json` inside the output directory:
 
 ```json
-["dataset_A", "group_XYZ"]
+["dataset_A", "group_XYZ_2018"]
 ```
 
 A warning is printed at the end of the run to indicate how many jobs failed:
@@ -305,7 +307,7 @@ pocket-coffea run --cfg config.py -o output/ --process-separately
 
 # Resubmit only the failed jobs
 pocket-coffea run --cfg config.py -o output/ --process-separately --resubmit-failed
-# INFO: Resubmitting 2 failed jobs: ['dataset_A', 'group_XYZ']
+# INFO: Resubmitting 2 failed jobs: ['dataset_A', 'group_XYZ_2018']
 ```
 
 The `--resubmit-failed` flag reads `failed_jobs.json` from the output directory and restricts the fileset to only the listed datasets/groups, leaving the outputs of previously successful jobs untouched.

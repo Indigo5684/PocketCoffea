@@ -302,3 +302,10 @@ def test_statistical_analysis_page_lists_every_datacard_argument():
     assert "<!-- ### Shape-only" not in page
     for helper in ("add_norm_variation", "add_binwise_variation", "rescale_histograms"):
         assert helper in page
+
+
+def test_running_page_names_group_outputs_per_period():
+    page = read_page("running.md")
+    section = page[page.index("### Process datasets separately and group samples"):page.index("### Resubmit failed jobs")]
+    assert "output_<group>_<year>.coffea" in section
+    assert "output_signal.coffea" not in section

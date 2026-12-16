@@ -34,7 +34,7 @@ customized ones (please get in touch if you need a specific environment).
 The apptainer environment is activated on **lxplus** with the following command:
 
 ```bash
-apptainer shell -B /afs -B /cvmfs \ -B /tmp  -B /eos/cms/ -B /etc/sysconfig/ngbauth-submit \
+apptainer shell -B /afs -B /cvmfs -B /tmp  -B /eos/cms/ -B /etc/sysconfig/ngbauth-submit \
                 -B ${XDG_RUNTIME_DIR}  --env KRB5CCNAME="FILE:${XDG_RUNTIME_DIR}/krb5cc" \
     /cvmfs/unpacked.cern.ch/gitlab-registry.cern.ch/cms-analysis/general/pocketcoffea:lxplus-el9-stable
 ```

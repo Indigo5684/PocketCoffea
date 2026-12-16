@@ -417,3 +417,28 @@ def test_performance_page_profiling_command_runs(tmp_path):
     result = subprocess.run(command, capture_output=True, text=True, cwd=tmp_path)
     assert result.returncode == 0, result.stderr[-2000:]
     assert profile.exists()
+
+
+def _apptainer_shell_commands(page):
+    import shlex
+
+    commands = []
+    for block in re.findall(r"```bash[ \t]*\n(.*?)```", read_page(page), re.S):
+        joined = re.sub(r"\\\n", " ", block)
+        commands += [shlex.split(line) for line in joined.splitlines() if line.strip().startswith("apptainer shell")]
+    return commands
+
+
+@pytest.mark.parametrize("page", ["installation.md", "analysis_example.md"])
+def test_apptainer_shell_commands_bind_cvmfs_and_name_the_image(page):
+    commands = _apptainer_shell_commands(page)
+    assert commands
+    for args in commands:
+        # a backslash before a space makes " -B" one argument
+        assert all(a == a.strip() for a in args), args
+        binds = [args[i + 1] for i, a in enumerate(args) if a == "-B"]
+        # the default parameters read /cvmfs/cms-griddata.cern.ch
+        assert "/cvmfs" in binds, binds
+        # every -B has a path, and the image is the last argument of the same command
+        assert all(b.startswith(("/", "$")) for b in binds), binds
+        assert args[-1].startswith("/cvmfs/unpacked.cern.ch/"), args

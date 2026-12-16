@@ -97,7 +97,7 @@ cfg = Configurator(
     
     # Weights and calibrators configuration
     weights_classes = common_weights,
-    calibrators = default_calibrators_sequence,  # JetsCalibrator, METCalibrator, ElectronsScaleCalibrator
+    calibrators = default_calibrators_sequence,  # Jets, HEM2018, ElectronsScale, Muons, MET calibrators
 
     weights = {
         "common": {
@@ -366,12 +366,22 @@ For a detailed explanation of how calibrators work in the PocketCoffea workflow,
 PocketCoffea provides a default sequence of calibrators for common corrections:
 
 ```python
-default_calibrators_sequence = [JetsCalibrator, METCalibrator, ElectronsScaleCalibrator]
+default_calibrators_sequence = [
+    JetsCalibrator,
+    HEM2018Calibrator,
+    ElectronsScaleCalibrator,
+    MuonsCalibrator,
+    METCalibrator,
+]
 ```
 
-- **JetsCalibrator**: Applies JEC/JER corrections and provides systematic variations (JESUp/Down, JERUp/Down, etc.)
-- **METCalibrator**: Propagates jet corrections to MET collection
+- **JetsCalibrator**: Applies JEC/JER corrections and provides the JES/JER systematic variations
+- **HEM2018Calibrator**: One-sided HEM15/16 jet-response variation, 2018 MC only
 - **ElectronsScaleCalibrator**: Handles electron energy scale and smearing corrections
+- **MuonsCalibrator**: Muon momentum scale and resolution corrections
+- **METCalibrator**: Recomputes the Type-1 MET, propagating the jet and lepton corrections applied before it
+
+Which of these act in a given year is set in the parameters, see the [Calibrators](./calibrators.md) page.
 
 
 :::{warning}
@@ -383,14 +393,15 @@ If the user does not specify a calibration sequence in the configuration, the de
 Users can define custom calibrator sequences by creating their own list:
 
 ```python
-from pocket_coffea.lib.calibrators.common import JetsCalibrator, METCalibrator
+from pocket_coffea.lib.calibrators.common import JetsCalibrator, ElectronsScaleCalibrator, METCalibrator
 from my_custom_calibrators import MyCustomMuonCalibrator
 
 # Custom sequence
 my_calibrators = [
     JetsCalibrator,
-    METCalibrator,
+    ElectronsScaleCalibrator,
     MyCustomMuonCalibrator,  # Custom calibrator
+    METCalibrator,  # last, so that it propagates the jet and lepton corrections
 ]
 
 cfg = Configurator(
@@ -410,7 +421,7 @@ Calibrator behavior is usually controlled through the `parameters` configuration
 See the [Parameters](./parameters.md) page for detailed calibrator parameter configuration, the [Calibrators](./calibrators.md) page for implementation details, and the [Concepts](./concepts.md#object-calibration-and-systematic-variations) page for how calibrators integrate into the workflow.
 
 :::{tip}
-The calibrator sequence order matters! For example, `METCalibrator` must come after `JetsCalibrator` because it needs the corrected jets to properly propagate JEC effects to the MET.
+The calibrator sequence order matters! `METCalibrator` must come after `JetsCalibrator` and after the lepton calibrators, because it propagates to the MET only the corrections applied before it.
 :::
 
 :::{warning}

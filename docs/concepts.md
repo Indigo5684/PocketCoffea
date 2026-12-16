@@ -86,10 +86,12 @@ After the skimming phase, the framework applies object calibrations and handles 
     - Events are reset to original state before processing the next variation
 
 * **Built-in Calibrators**
-    PocketCoffea provides ready-to-use calibrators for common corrections:
+    PocketCoffea provides ready-to-use calibrators for common corrections. The default sequence is:
     - **JetsCalibrator**: JEC/JER corrections with uncertainty variations
-    - **METCalibrator**: MET corrections after jet calibration
+    - **HEM2018Calibrator**: HEM15/16 jet-response variation (2018 MC)
     - **ElectronsScaleCalibrator**: Electron energy scale and smearing
+    - **MuonsCalibrator**: Muon momentum scale and resolution
+    - **METCalibrator**: Type-1 MET, after the jet and lepton calibrators
     
 See the [Calibrators](./calibrators.md) page for detailed documentation on the calibration system.
 

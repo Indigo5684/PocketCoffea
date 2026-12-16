@@ -89,6 +89,13 @@ PocketCoffea provides several ready-to-use calibrators in `pocket_coffea.lib.cal
 - **Variations**: Not yet implemented for the softdrop mass (only the nominal correction is available).
 - **Note**: Not part of `default_calibrators_sequence`; add it explicitly to your calibrator sequence if softdrop mass calibration is needed.
 
+### HEM2018Calibrator
+- **Name**: `"HEM2018"`
+- **Purpose**: One-sided 2018 HEM15/16 jet-response variation for MC. `HEM2018Down` scales the pt and mass of the tight-ID jets with pt > 15 GeV in the HEM region (0.80 for -2.5 < η < -1.3, 0.65 for -3.0 < η < -2.5, -1.57 < φ < -0.87); `HEM2018Up` is the nominal.
+- **Collections**: the AK4 CHS and Puppi jet collections of `jets_calibration.collection[year]`, for 2018 MC only.
+- **Variations**: `"HEM2018Up"`, `"HEM2018Down"`
+- **Dependencies**: after `JetsCalibrator` and before `METCalibrator`, so that the shift propagates to the Type-1 MET.
+
 ### METCalibrator
 - **Name**: `"met_type1_calibration"`
 - **Purpose**: Recomputes Type-1 corrected MET starting from the raw MET, propagating the jet corrections and, if they ran earlier in the sequence, the electron/muon scale and smearing corrections.
@@ -129,7 +136,7 @@ lepton_scale_factors:
       variations: sources
 ```
 
-`default_calibrators_sequence` runs these in the order `[JetsCalibrator, ElectronsScaleCalibrator, MuonsCalibrator, METCalibrator]` (`JetsSoftdropMassCalibrator` is not included).
+`default_calibrators_sequence` runs these in the order `[JetsCalibrator, HEM2018Calibrator, ElectronsScaleCalibrator, MuonsCalibrator, METCalibrator]` (`JetsSoftdropMassCalibrator` and `MuonsRochesterCalibrator` are not included).
 
 ## Configuration
 

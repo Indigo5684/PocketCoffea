@@ -841,7 +841,7 @@ from pocket_coffea.lib.calibrators.common.common import default_calibrators_sequ
 
 cfg = Configurator(
     ...
-    calibrators = default_calibrators_sequence,   # JetsCalibrator, METCalibrator, ElectronsScaleCalibrator, ...
+    calibrators = default_calibrators_sequence,   # Jets, HEM2018, ElectronsScale, Muons, MET calibrators
     variations = {
         "weights": {"common": {"inclusive": [...]}},
         "shape":   {"common": {"inclusive": ["jet_calibration"]}},
@@ -1111,7 +1111,7 @@ The jet calibration is typically applied automatically when using the standard c
 ```python
 from pocket_coffea.lib.calibrators.common import default_calibrators_sequence
 
-# Default sequence includes: JetsCalibrator, METCalibrator, ElectronsScaleCalibrator
+# Default sequence: JetsCalibrator, HEM2018Calibrator, ElectronsScaleCalibrator, MuonsCalibrator, METCalibrator
 calibrators = default_calibrators_sequence
 ```
 

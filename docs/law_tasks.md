@@ -177,7 +177,7 @@ Furthermore it can define the following optional variables:
 - `mcstat`: the configuration for the automatic statistical uncertainties
 - `bins_edges`: the configuration of the bin edges for the histograms
 - `bin_prefix`: the prefix for the bin in the datacard
-- `suffix`: the suffix for the bin in the datacard
+- `bin_suffix`: the suffix for the bin in the datacard
 
 For detailed information check the corresponing section in the documentation about the `Datacard` class.
 

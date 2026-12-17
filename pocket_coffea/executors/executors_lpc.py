@@ -366,6 +366,26 @@ def _resolve_host_path(path, host_prefix=None, container_mount="/srv"):
     return path
 
 
+def _eos_url(path, eos_prefix):
+    """XRootD URL of an EOS path given by its FUSE path (``/eos/...``).
+
+    The LPC default ``eos-prefix`` (``root://cmseos.fnal.gov//eos/uscms``) already holds
+    the ``/eos/uscms`` root of the FUSE mount, so that part of the path is not repeated
+    after it: ``/eos/uscms/store/user/x`` gives
+    ``root://cmseos.fnal.gov//eos/uscms/store/user/x``. A prefix without a path, such as
+    ``root://cmseos.fnal.gov/``, is followed by the whole path, as before.
+    """
+    prefix = eos_prefix.rstrip("/")
+    host_and_path = prefix.split("://", 1)[-1]
+    slash = host_and_path.find("/")
+    prefix_path = "/" + host_and_path[slash:].lstrip("/") if slash != -1 else ""
+    if prefix_path != "/" and prefix_path and (
+        path == prefix_path or path.startswith(prefix_path + "/")
+    ):
+        return prefix + path[len(prefix_path):]
+    return eos_prefix + path
+
+
 class ExecutorFactoryCondorLPC(ExecutorFactoryManualABC):
     def get(self):
         pass
@@ -417,7 +437,7 @@ class ExecutorFactoryCondorLPC(ExecutorFactoryManualABC):
         copy_command = "cp"
         eos_prefix = self.run_options.get("eos-prefix", "root://cmseos.fnal.gov//eos/uscms")
         if abs_output_path.startswith("/eos/"):
-            abs_output_path = eos_prefix + abs_output_path
+            abs_output_path = _eos_url(abs_output_path, eos_prefix)
         if abs_output_path.startswith(eos_prefix):
             copy_command = "xrdcp -f"
 

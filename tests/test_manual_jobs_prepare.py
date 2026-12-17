@@ -109,6 +109,21 @@ def test_prepared_jobs_agree_with_the_submit_file(site, tmp_path, monkeypatch):
         assert tuple(files.split(",")) == job.input_files
 
 
+@pytest.mark.parametrize("site", ["external", "lxplus", "rubin"])
+def test_job_script_leaves_the_allocator_alone(site, tmp_path, monkeypatch):
+    """MALLOC_TRIM_THRESHOLD_ slows down large chunks and does not lower the peak memory of a job."""
+    make_factory(site, tmp_path, monkeypatch).prepare(FakeConfig(FILESETS), FILESETS, str(tmp_path / "out"))
+    assert "MALLOC_TRIM_THRESHOLD_" not in (tmp_path / "job" / "job.sh").read_text()
+
+
+@pytest.mark.parametrize("module", ["executors_manual_jobs", "executors_lpc"])
+def test_only_dask_workers_set_the_trim_threshold(module):
+    get_worker_env = pytest.importorskip(f"pocket_coffea.executors.{module}").get_worker_env
+    for exec_name, is_set in (("dask", True), ("condor", False)):
+        env = get_worker_env({"ignore-grid-certificate": True}, "", exec_name)
+        assert ("export MALLOC_TRIM_THRESHOLD_=0" in env) == is_set
+
+
 def test_proxy_is_located_but_not_copied(tmp_path, monkeypatch):
     monkeypatch.setattr(executors_manual_jobs, "get_proxy_path", lambda: "/tmp/placeholder")
     monkeypatch.setenv("HOME", "/home/me")

@@ -81,17 +81,7 @@ class Style:
         self.has_signal_samples = "signal_samples" in style_cfg
         self.has_order_mc = "order_mc" in style_cfg
         self.has_custom_title = "cms_label" in style_cfg
-        self.has_blind_hists = False
-        if "blind_hists" in style_cfg:
-            if (
-                "categories" in style_cfg["blind_hists"]
-                and "histograms" in style_cfg["blind_hists"]
-            ):
-                if (
-                    len(style_cfg["blind_hists"]["categories"]) != 0
-                    and len(style_cfg["blind_hists"]["histograms"]) != 0
-                ):
-                    self.has_blind_hists = True
+        self.has_blind_hists = check_blind_hists(style_cfg) is not None
 
         self.has_compare_ref = False
         if "compare" in self.style_cfg:
@@ -144,6 +134,66 @@ class Style:
                 "era" : "eras"
             }
 
+def check_blind_hists(style_cfg):
+    """Return the `blind_hists` block of a plotting style, or None if nothing is blinded.
+
+    A block that cannot be applied would leave the data on the plots, so a misspelled key,
+    a missing or empty list and a range that is not two increasing numbers raise a ValueError.
+    """
+    from collections.abc import Mapping, Sequence
+    from difflib import get_close_matches
+
+    for key in style_cfg:
+        if key != "blind_hists" and get_close_matches(str(key).lower(), ["blind_hists"], cutoff=0.8):
+            raise ValueError(f"Unknown plotting option `{key}`: blinding is configured with `blind_hists`.")
+    block = style_cfg.get("blind_hists")
+    if block is None:
+        return None
+    if not isinstance(block, Mapping) or set(block) != {"categories", "histograms"}:
+        found = sorted(block) if isinstance(block, Mapping) else block
+        raise ValueError(f"`blind_hists` must have exactly the keys `categories` and `histograms`, found: {found}")
+    categories, histograms = block["categories"], block["histograms"]
+    if isinstance(categories, str) or not isinstance(categories, Sequence) or not isinstance(histograms, Mapping):
+        raise ValueError("`blind_hists`: `categories` must be a list of categories and `histograms` a dictionary "
+                         "of histogram names and ranges.")
+    if len(categories) == 0 and len(histograms) == 0:
+        return None  # an empty block blinds nothing, on purpose
+    if len(categories) == 0 or len(histograms) == 0:
+        raise ValueError("`blind_hists` lists histograms but no categories, or categories but no histograms: "
+                         "nothing would be blinded.")
+    for name, blind_range in histograms.items():
+        valid = (isinstance(blind_range, Sequence) and len(blind_range) == 2
+                 and all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in blind_range)
+                 and blind_range[0] < blind_range[1])
+        if not valid:
+            raise ValueError(f"`blind_hists`: the range of `{name}` must be two increasing numbers, found: {blind_range}")
+    return block
+
+
+def check_blind_hists_names(block, hist_objs):
+    """Raise a ValueError if a category or histogram of `blind_hists` is in none of the histograms.
+
+    `hist_objs` holds every histogram of the output, also those not plotted in this run.
+    """
+    variables = list(hist_objs)
+    categories = set()
+    for samples in hist_objs.values():
+        for datasets in samples.values():
+            for h in datasets.values():
+                if "cat" in h.axes.name:
+                    categories.update(h.axes["cat"])
+    missing = sorted(set(block["categories"]) - categories)
+    if missing:
+        raise ValueError(f"`blind_hists`: no histogram has the categories {missing}; "
+                         f"the categories are {sorted(categories)}.")
+    # Shape.blind_hist blinds the plots whose name, `<variable>_<year>`, starts with the given name
+    unmatched = sorted(name for name in block["histograms"]
+                       if not any(variable.startswith(name) or name.startswith(f"{variable}_")
+                                  for variable in variables))
+    if unmatched:
+        raise ValueError(f"`blind_hists`: no histogram name starts with {unmatched}.")
+
+
 class PlotManager:
     '''This class manages multiple Shape objects and their plotting.'''
 
@@ -182,6 +232,13 @@ class PlotManager:
         self.toplabel = toplabel
         self.verbose=verbose
         self.cache = cache
+
+        blind_hists = check_blind_hists(style_cfg)
+        if blind_hists is not None:
+            check_blind_hists_names(blind_hists, hist_objs)
+            if verbose > 0:
+                print(f"Blinding the data of the histograms starting with {list(blind_hists['histograms'])} "
+                      f"in the categories {list(blind_hists['categories'])}.")
 
         # Reading the datasets_metadata to
         # build the correct shapes for each datataking year

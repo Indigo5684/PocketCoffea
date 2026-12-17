@@ -1,3 +1,4 @@
+import copy
 import os
 import logging
 import pathlib
@@ -62,18 +63,35 @@ def _drop_new_cache_entries(events, keys_before):
             cache.pop(key, None)
 
 
+def _collection_to_read(events, name):
+    """``events`` with only the collection ``name``, for reading it without keeping it.
+
+    awkward 2 has no cache to empty: a lazy (virtual) array keeps what it reads for as
+    long as ``events`` lives. So the collection is read through a copy of its layout,
+    whose lazy arrays are new, and the arrays go away with the copy. Copying the layout
+    reads nothing. With awkward 1 ``events`` is returned as it is, see
+    ``_drop_new_cache_entries``."""
+    if not hasattr(ak, "to_packed"):  # awkward 1
+        return events
+    selected = events[[name]]
+    # only the layout: copying the array would also copy its attrs, which hold the open file
+    return ak.Array(copy.deepcopy(selected.layout), behavior=selected.behavior)
+
+
 def uproot_writeable(events):
     """Restrict to columns that uproot can write compactly, without the fields
     coffea computes (see ``_coffea_derived_fields``). The arrays read for this are
-    released from the events' cache after each collection."""
+    released after each collection."""
     derived = _coffea_derived_fields(events)
     cached = _cache_keys(events)
+    all_events = events
     out = {}
     # None at the end releases the arrays of the last collection too
     for bname in list(events.fields) + [None]:
         _drop_new_cache_entries(events, cached)
         if bname is None:
             break
+        events = _collection_to_read(all_events, bname)
         if events[bname].fields:
             b = {
                 n: ak.packed(ak.without_parameters(events[bname][n]))

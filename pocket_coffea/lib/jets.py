@@ -118,7 +118,7 @@ def jet_selection(events, jet_type, params, year, leptons_collection="", jet_tag
     applied to the AK4 jets (not to the ``FatJet`` collection) if switched on there (all off
     by default), each one separately:
     ``pt_cut_HE`` / ``pt_cut_HF`` reject the low-pt forward jets (year-dependent pt threshold
-    and |eta| regions), ``raw_factor_cut`` rejects the jets with an anomalous JEC
+    and ``|eta|`` regions), ``raw_factor_cut`` rejects the jets with an anomalous JEC
     (rawFactor > ``max_raw_factor``).
     """
     jets = events[jet_type]
@@ -861,7 +861,7 @@ def get_jersmear_SFunc(_eval_dict, _ceval, _jer_sf_tag, syst_tag=None):
     return _jersmear, _jersmear_up, _jersmear_down
 
 def abs_eta_in_regions(eta, regions):
-    """Mask of the objects with |eta| in any of the ``[eta_min, eta_max)`` regions."""
+    """Mask of the objects with ``|eta|`` in any of the ``[eta_min, eta_max)`` regions."""
     abs_eta = np.abs(eta)
     mask = ak.zeros_like(abs_eta, dtype=bool)
     for eta_min, eta_max in regions:
@@ -874,7 +874,7 @@ def get_jets_mitigation(mitigation_cfg, name, year, jet_type=None):
 
     ``mitigation_cfg`` is ``params.jets_calibration.jets_mitigation``.
     Returns ``None`` if the mitigation is switched off (its ``apply`` key), if ``jet_type``
-    is given and not listed in ``jet_types``, or if no |eta| region is defined for the year.
+    is given and not listed in ``jet_types``, or if no ``|eta|`` region is defined for the year.
     ``jet_type`` is given by the ``JetsCalibrator`` mitigations (``jer_genmatched_only``,
     ``residual_pt_floor``), the only ones restricted to ``jet_types``; the selection
     mitigations are applied to every AK4 jet collection by :func:`jet_selection`.
@@ -896,7 +896,7 @@ def jet_mitigations_mask(jets, mitigation_cfg, year):
     ``mitigation_cfg`` (``params.jets_calibration.jets_mitigation``):
 
     - ``pt_cut_HE``, ``pt_cut_HF``: reject the jets with
-      pt < ``pt_min`` in the |eta| regions defined for ``year``;
+      pt < ``pt_min`` in the ``|eta|`` regions defined for ``year``;
     - ``raw_factor_cut``: reject the jets with rawFactor > ``max_raw_factor``, i.e. with an
       anomalously large JEC (L2Relative asymptotic behaviour in some Run3 samples).
     """

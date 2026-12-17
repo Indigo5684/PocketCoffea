@@ -42,7 +42,7 @@ analysis-config
 |   setup.sh
 |
 └── datasets
-|   |   datasets_definition.json
+|   |   datasets_definitions.json
 |
 └── parameters
 |   |   object_preselection.yaml
@@ -102,6 +102,7 @@ The important part is the `[modules]` section, where all the modules that you wa
 pocket_coffea.law_tasks.tasks.datasets
 pocket_coffea.law_tasks.tasks.runner
 pocket_coffea.law_tasks.tasks.plotting
+pocket_coffea.law_tasks.tasks.datacard
 
 # custom tasks
 custom_tasks.tasks
@@ -167,12 +168,12 @@ Currently the following tasks support file transfer:
 - DatacardProducer
 
 ### DatacardProducer
-The `DatacardProducer` task creates a datacard and corresponding shapes file. It requires a python file containing the following information:
-- `MCProcesses`: the configuration of Monte Carlo processes that should be included in the datacard
-- `Systematics`: the configuration of systematic uncertainties that should be written to the datacard
+The `DatacardProducer` task creates a datacard and corresponding shapes file. It requires a python file defining the following variables:
+- `processes`: an `MCProcesses` object with the Monte Carlo processes that should be included in the datacard
+- `systematics`: a `Systematics` object with the systematic uncertainties that should be written to the datacard
 
-Furthermore it can contain the following optional information:
-- `DataProcesses`: the configuration of data processes that should be included in the datacard
+Furthermore it can define the following optional variables:
+- `data_processes`: a `DataProcesses` object with the data processes that should be included in the datacard
 - `mcstat`: the configuration for the automatic statistical uncertainties
 - `bins_edges`: the configuration of the bin edges for the histograms
 - `bin_prefix`: the prefix for the bin in the datacard

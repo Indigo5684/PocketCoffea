@@ -31,13 +31,13 @@ The base workflow is defined by the `BaseProcessorABC::process()` function. The 
 ### Initialization
 
 * **Load metadata**
-     Each chunk of a NanoAOD file is read by coffea along with its metadata, specified in the dataset configuration. This function reads the sample name, year and prepares several files and configurations for the processing: triggers, SF files, JEC files, the goldenJSON. 
+     Each chunk of a NanoAOD file is read by coffea along with its metadata, specified in the dataset configuration. The function `load_metadata()` reads the dataset and sample names, the year, the era, whether the chunk is simulation or data, whether it comes from a skim, and the NanoAOD version. 
 
 * **Load metadata extra**
       The use can add more metadata preparation by redefining the function `load_metadata_extra()` in the derived processor. 
 
-* **Initialize weights**
-     Compute the sum of the genWeights before any preselection and initialize the configuration of the weights for the sample type of the current chunk.
+* **Sum of the generator weights**
+     For simulation, the sum of the genWeights of the chunk is computed before the skim (`sum_genweights` in the output).
 
         
 ### Skimming of events
@@ -48,9 +48,10 @@ The first step in the processing reduces the number of events on which we need t
     processing before and after the skimming phase, for example to add variables.
 
 * **Skim**
-    The function `skim_events` applied the events flags, primary vertex requirement (at least 1 good PV). Moreover, the
-    function applies the skimming functions requested by the user from the configuration (see Configuration chapter for
-    more details). 
+    The function `skim_events` applies the cuts listed in the `skim` argument of the configuration, and nothing else:
+    no cut is applied by default (an empty list keeps every event). The event flags, the primary-vertex requirement,
+    the golden JSON lumi mask and the trigger must therefore be listed explicitly, e.g.
+    `skim=[get_nPVgood(1), eventFlags, goldenJson, get_HLTsel()]` (see the Configuration chapter for more details).
     Only the events passing the skimming mask are further processed down the chain.
     
 * **Exporting skimmed files**
@@ -64,6 +65,11 @@ The first step in the processing reduces the number of events on which we need t
       survives every shape systematic. See [Configuration → Save skimmed NanoAOD](./configuration.md#save-skimmed-nanoaod)
       for the detailed mechanics, gen-weight rescaling, and downstream `isSkim` metadata.
 
+* **Weights, histograms and columns set-up**
+    After the skim (and only if the chunk is not exported as a skim), the processor creates the `WeightsManager`
+    (`define_weights()`), the histograms (`define_histograms()`) and the column accumulators
+    (`define_column_accumulators()`) of the chunk, once for all the variations.
+
 ### Object calibration and systematic variations
 
 After the skimming phase, the framework applies object calibrations and handles systematic variations through the **Calibrators** system:
@@ -74,15 +80,20 @@ After the skimming phase, the framework applies object calibrations and handles 
 * **Variation Loop**
     The framework automatically loops over all requested systematic variations. For each variation:
     - All calibrators in the sequence are applied to produce corrected object collections
+    - The hook `process_extra_after_calibrators(variation)` is called, before the object preselection
     - The original collections are preserved for calibrators that need uncorrected inputs
     - Events are processed through the full analysis chain (preselection, categories, histograms)
     - Events are reset to original state before processing the next variation
 
 * **Built-in Calibrators**
-    PocketCoffea provides ready-to-use calibrators for common corrections:
+    PocketCoffea provides ready-to-use calibrators for common corrections. The default sequence is:
     - **JetsCalibrator**: JEC/JER corrections with uncertainty variations
-    - **METCalibrator**: MET corrections after jet calibration
+    - **HEM2018Calibrator**: HEM15/16 jet-response variation (2018 MC)
     - **ElectronsScaleCalibrator**: Electron energy scale and smearing
+    - **MuonsCalibrator**: Muon momentum scale and resolution
+    - **METCalibrator**: Type-1 MET, after the jet and lepton calibrators
+    Further built-in calibrators, not in the default sequence: `JetsSoftdropMassCalibrator` (JEC of the AK8 softdrop
+    mass) and, for Run 2, `MuonsRochesterCalibrator` (in `pocket_coffea.lib.calibrators.legacy`).
     
 See the [Calibrators](./calibrators.md) page for detailed documentation on the calibration system.
 
@@ -95,10 +106,10 @@ See the [Calibrators](./calibrators.md) page for detailed documentation on the c
        The user processor **must** define the method `count_objects()` to count the number of cleaned objects. The convention is to add to the `self.events` attribute branches called `self.events["n{collection}"]`.
 
 * **Define variables for event preselection**
-       The user can define the function `define_common_variables_before_presel()` to compute quantities needed for the event preselection. We suggest to reduce at the minimum the amount of computation in this step, since these variables are computed on all the events passing the skim: it is better to postpone heavy processing after the events preselection. 
+       The user can define the function `define_common_variables_before_presel(variation)` to compute quantities needed for the event preselection. We suggest to reduce at the minimum the amount of computation in this step, since these variables are computed on all the events passing the skim: it is better to postpone heavy processing after the events preselection. 
 
 * **Extra processing before event preselection**
-       The user can define the function `process_extra_before_preselection()` to add any further processing before events preselection.
+       The user can define the function `process_extra_before_presel(variation)` to add any further processing before events preselection.
 
  **Event preselection**
        The preselection cut requested by the user in the configuration are applied and the events not passing the mask are removed from the rest of the processing.
@@ -107,7 +118,7 @@ See the [Calibrators](./calibrators.md) page for detailed documentation on the c
 ### Categories, Weights and Histograms
 
 * **Extra processing after preselection**
-      After the event preselection the number of events is now reduced and the user can add additional processing in the functions `define_common_variables_after_presel()` and `process_extra_after_presel()`. Classifiers, discriminators and MVA techniques should be applied here, now that the number of events has been reduced.
+      After the event preselection the number of events is now reduced and the user can add additional processing in the functions `define_common_variables_after_presel(variation)` and `process_extra_after_presel(variation)`. Classifiers, discriminators and MVA techniques should be applied here, now that the number of events has been reduced.
 
 * **Categories**
       The categories defined by the user in the configuration are computed at this step: each category is a set of `Cut` objects which are applied with an AND. The cut masks are not applied directly, but they are saved to be used later in the histogram filling step.
@@ -125,7 +136,7 @@ See the [Calibrators](./calibrators.md) page for detailed documentation on the c
      Moreover the user can directly manipolate the HistManager object before the filling by redefining the `define_histograms_extra()` function.
 
 * **Histograms filling**
-      The function `fill_histogram()` is than called to automatically fill all the requested histogram from the configuration. The used can redefine the function `fill_histograms_extra()` to handle the filling of custom histograms, or special cases not handled automatically by the `HistManager`.
+      The function `fill_histograms(variation)` is than called to automatically fill all the requested histogram from the configuration. The used can redefine the function `fill_histograms_extra()` to handle the filling of custom histograms, or special cases not handled automatically by the `HistManager`.
 
 ## Processor output
 
@@ -136,7 +147,7 @@ processed datasets are also included in the final output. Please refer to [Outpu
 output format.
 
 * **Postprocessing**
-        At the end of the processing of all the chunks the `postprocess()` function, defined in the base processor is called. This function rescale the total weights of the MC histograms to normalize them w.r.t the sum of the genweights. The `scale_genweight` factor is also saved in the output. Doing so, the overall scale of the MC histograms is always correct, also if the processor is run on a partial dataset.
+        At the end of the processing of all the chunks the `postprocess()` function, defined in the base processor is called. This function rescale the total weights of the MC histograms to normalize them w.r.t the sum of the genweights. The sum of the generator weights of each dataset is also saved in the output, under `sum_genweights`. Doing so, the overall scale of the MC histograms is always correct, also if the processor is run on a partial dataset.
         
 
 ## Filtering
@@ -146,7 +157,9 @@ We have three steps of "filtering" events in the base workflow
 1) **Skim**:
       this step happens before any object correction and preselection in order to remove events at the very beginning of the processing and save CPU time.
     
-      Trigger, METFilters, PV selection, goldenJson lumi mask are applied by default in this step.
+      Only the cuts listed in the configuration's `skim` are applied: the trigger, the MET filters (`eventFlags`), the
+      PV selection (`get_nPVgood`) and the golden JSON lumi mask (`goldenJson`) are **not** applied by default and must
+      be listed there.
 
       N.B,. the skim selection **must be loose** w.r.t of possible systematic variations or object corrections.
 
@@ -165,7 +178,7 @@ We have three steps of "filtering" events in the base workflow
 ## Cut object
 
 In Coffea, cuts are encoded as boolean masks on the `events` awkward array. The boolean masks can be stored in a
-[PackedSelector](https://coffeateam.github.io/coffea/notebooks/accumulators.html#PackedSelection) object from coffea,
+[PackedSelection](https://coffeateam.github.io/coffea/notebooks/accumulators.html#PackedSelection) object from coffea,
 which can store different masks and perform the **AND** of them efficiently.
 
 In PocketCoffea a small layer is defined to handle as **a single object both the cutting function and its parameters**. This is
@@ -183,7 +196,7 @@ cut = Cut(name="4j-2b", params={"njet": 4, "nbjet": 2}, function=NjetsNb)
 
 This simple object permits the user to define a parametrized cutting function and then reuse it with different
 parameters. Moreover the `Cut` object is technically implemented to be able to dump it's configuration in the most
-readable way: have a look at [](#configuration-preservation).
+readable way: have a look at [](#analysis-configuration-preservation).
 
 This structure makes possible the creation of **factory methods** to build the `Cut` objects.
 
@@ -238,8 +251,13 @@ The default output schema contains the following items:
 
 ### Cutflow
 
-It contains the number of MC events (not weighted) passing the skimming, preselection and each category. The
-schema is `category:dataset:(sub)sample:N.events.
+It contains the number of events (not weighted) before the skim (`initial`), after the skim (`skim`), after the
+preselection (`presel`) and in each category. The preselection and the categories are evaluated once per variation
+(`nominal` and each shape variation), so their counts carry a variation level. The schemas are:
+
+- `initial`, `skim`: step → dataset → N.events
+- `presel`: `presel` → dataset → variation → N.events
+- categories: category → dataset → (sub)sample → variation → N.events
 
 For example (from the [#Z\rightarrow \mu\mu$ analysis example]):
 ```python
@@ -259,18 +277,18 @@ out["cutflow"] = {
         "DATA_SingleMuon_2018_EraB": 91326404,
     },
     "presel": {
-        "DATA_SingleMuon_2018_EraA": 10474575,
-        "DYJetsToLL_M-50_2018": 24267626,
-        "DATA_SingleMuon_2018_EraD": 24042954,
-        "DATA_SingleMuon_2018_EraC": 5193039,
-        "DATA_SingleMuon_2018_EraB": 5305372,
+        "DATA_SingleMuon_2018_EraA": {"nominal": 10474575},
+        "DYJetsToLL_M-50_2018": {"nominal": 24267626},
+        "DATA_SingleMuon_2018_EraD": {"nominal": 24042954},
+        "DATA_SingleMuon_2018_EraC": {"nominal": 5193039},
+        "DATA_SingleMuon_2018_EraB": {"nominal": 5305372},
     },
     "baseline": {
-        "DATA_SingleMuon_2018_EraA": {"DATA_SingleMuon": 10474575},
-        "DYJetsToLL_M-50_2018": {"DYJetsToLL": 24267626},
-        "DATA_SingleMuon_2018_EraD": {"DATA_SingleMuon": 24042954},
-        "DATA_SingleMuon_2018_EraC": {"DATA_SingleMuon": 5193039},
-        "DATA_SingleMuon_2018_EraB": {"DATA_SingleMuon": 5305372},
+        "DATA_SingleMuon_2018_EraA": {"DATA_SingleMuon": {"nominal": 10474575}},
+        "DYJetsToLL_M-50_2018": {"DYJetsToLL": {"nominal": 24267626}},
+        "DATA_SingleMuon_2018_EraD": {"DATA_SingleMuon": {"nominal": 24042954}},
+        "DATA_SingleMuon_2018_EraC": {"DATA_SingleMuon": {"nominal": 5193039}},
+        "DATA_SingleMuon_2018_EraB": {"DATA_SingleMuon": {"nominal": 5305372}},
     },
 }
 ```
@@ -282,49 +300,49 @@ If a dataset is split in more subsamples (by configuration), the output shows th
 out["cutflow"] = {
     # ......
     "baseline": {
-        "DATA_SingleEle_2018_EraD": {"DATA_SingleEle": 2901},
-        "DATA_SingleEle_2018_EraC": {"DATA_SingleEle": 3252},
-        "DATA_SingleEle_2018_EraB": {"DATA_SingleEle": 2763},
-        "DATA_SingleEle_2018_EraA": {"DATA_SingleEle": 2385},
-        "DATA_SingleEle_2017_EraF": {"DATA_SingleEle": 7162},
-        "DATA_SingleEle_2017_EraE": {"DATA_SingleEle": 6681},
-        "DATA_SingleEle_2017_EraD": {"DATA_SingleEle": 6003},
-        "DATA_SingleEle_2017_EraC": {"DATA_SingleEle": 4961},
-        "DATA_SingleEle_2017_EraB": {"DATA_SingleEle": 4709},
+        "DATA_SingleEle_2018_EraD": {"DATA_SingleEle": {"nominal": 2901}},
+        "DATA_SingleEle_2018_EraC": {"DATA_SingleEle": {"nominal": 3252}},
+        "DATA_SingleEle_2018_EraB": {"DATA_SingleEle": {"nominal": 2763}},
+        "DATA_SingleEle_2018_EraA": {"DATA_SingleEle": {"nominal": 2385}},
+        "DATA_SingleEle_2017_EraF": {"DATA_SingleEle": {"nominal": 7162}},
+        "DATA_SingleEle_2017_EraE": {"DATA_SingleEle": {"nominal": 6681}},
+        "DATA_SingleEle_2017_EraD": {"DATA_SingleEle": {"nominal": 6003}},
+        "DATA_SingleEle_2017_EraC": {"DATA_SingleEle": {"nominal": 4961}},
+        "DATA_SingleEle_2017_EraB": {"DATA_SingleEle": {"nominal": 4709}},
         "TTToSemiLeptonic_2017": {
-            "TTToSemiLeptonic": 253530,
-            "TTToSemiLeptonic__=1b": 78524,
-            "TTToSemiLeptonic__=2b": 133595,
-            "TTToSemiLeptonic__>2b": 29690,
+            "TTToSemiLeptonic": {"nominal": 253530},
+            "TTToSemiLeptonic__=1b": {"nominal": 78524},
+            "TTToSemiLeptonic__=2b": {"nominal": 133595},
+            "TTToSemiLeptonic__>2b": {"nominal": 29690},
         },
         "TTToSemiLeptonic_2018": {
-            "TTToSemiLeptonic": 252951,
-            "TTToSemiLeptonic__=1b": 76406,
-            "TTToSemiLeptonic__=2b": 133971,
-            "TTToSemiLeptonic__>2b": 31414,
+            "TTToSemiLeptonic": {"nominal": 252951},
+            "TTToSemiLeptonic__=1b": {"nominal": 76406},
+            "TTToSemiLeptonic__=2b": {"nominal": 133971},
+            "TTToSemiLeptonic__>2b": {"nominal": 31414},
         },
     },
     "1b": {
-        "DATA_SingleEle_2018_EraD": {"DATA_SingleEle": 901},
-        "DATA_SingleEle_2018_EraC": {"DATA_SingleEle": 984},
-        "DATA_SingleEle_2018_EraB": {"DATA_SingleEle": 879},
-        "DATA_SingleEle_2018_EraA": {"DATA_SingleEle": 762},
-        "DATA_SingleEle_2017_EraF": {"DATA_SingleEle": 2185},
-        "DATA_SingleEle_2017_EraE": {"DATA_SingleEle": 2063},
-        "DATA_SingleEle_2017_EraD": {"DATA_SingleEle": 1881},
-        "DATA_SingleEle_2017_EraC": {"DATA_SingleEle": 1530},
-        "DATA_SingleEle_2017_EraB": {"DATA_SingleEle": 1457},
+        "DATA_SingleEle_2018_EraD": {"DATA_SingleEle": {"nominal": 901}},
+        "DATA_SingleEle_2018_EraC": {"DATA_SingleEle": {"nominal": 984}},
+        "DATA_SingleEle_2018_EraB": {"DATA_SingleEle": {"nominal": 879}},
+        "DATA_SingleEle_2018_EraA": {"DATA_SingleEle": {"nominal": 762}},
+        "DATA_SingleEle_2017_EraF": {"DATA_SingleEle": {"nominal": 2185}},
+        "DATA_SingleEle_2017_EraE": {"DATA_SingleEle": {"nominal": 2063}},
+        "DATA_SingleEle_2017_EraD": {"DATA_SingleEle": {"nominal": 1881}},
+        "DATA_SingleEle_2017_EraC": {"DATA_SingleEle": {"nominal": 1530}},
+        "DATA_SingleEle_2017_EraB": {"DATA_SingleEle": {"nominal": 1457}},
         "TTToSemiLeptonic_2017": {
-            "TTToSemiLeptonic": 97865,
-            "TTToSemiLeptonic__=1b": 72355,
-            "TTToSemiLeptonic__=2b": 23417,
-            "TTToSemiLeptonic__>2b": 2093,
+            "TTToSemiLeptonic": {"nominal": 97865},
+            "TTToSemiLeptonic__=1b": {"nominal": 72355},
+            "TTToSemiLeptonic__=2b": {"nominal": 23417},
+            "TTToSemiLeptonic__>2b": {"nominal": 2093},
         },
         "TTToSemiLeptonic_2018": {
-            "TTToSemiLeptonic": 96522,
-            "TTToSemiLeptonic__=1b": 70336,
-            "TTToSemiLeptonic__=2b": 23890,
-            "TTToSemiLeptonic__>2b": 2296,
+            "TTToSemiLeptonic": {"nominal": 96522},
+            "TTToSemiLeptonic__=1b": {"nominal": 70336},
+            "TTToSemiLeptonic__=2b": {"nominal": 23890},
+            "TTToSemiLeptonic__>2b": {"nominal": 2296},
         },
     },
 }
@@ -332,17 +350,19 @@ out["cutflow"] = {
 
 ### Sum of weights
 
-The output key `sumw` contains the total number of weighted MC events in each category of the analysis for each dataset and
-(sub)sample. The two levels are necessary since each dataset may be split in multiple subsamples.
+The output key `sumw` contains the total number of weighted MC events in each category of the analysis for each dataset,
+(sub)sample and variation (`nominal` and each shape variation). The dataset and sample levels are necessary since each
+dataset may be split in multiple subsamples. `sumw2` holds the sum of the squared weights, with the same layout.
   
 ```python
-out["sumw"] = {"baseline": {"DYJetsToLL_M-50_2018": {"DYJetsToLL": 44614145.4945453}}}
+out["sumw"] = {"baseline": {"DYJetsToLL_M-50_2018": {"DYJetsToLL": {"nominal": 44614145.4945453}}}}
 ```
 
 ### Total sum of genweights
 
-The key `sum_genweights` contians the total sum of the generator weights for each dataset. This is used in the base processor
-`postprocessing()` function to rescale automatically all the histograms and `sumw`. It is also kept in the output for
+The key `sum_genweights` contians the total sum of the generator weights for each dataset (`sum_signOf_genweights`
+holds the sum of their signs, used instead when a sample is weighted with `signOf_genWeight`). This is used in the base processor
+`postprocess()` function to rescale automatically all the histograms and `sumw`. It is also kept in the output for
 later uses.
   
 ```python
@@ -398,7 +418,7 @@ reconstructed looking at the `dataset_metadata` output.
 
 ### Columns
 The columns configuration is similar to the variables one. The structure is: (sub)sample name --> dataset
-name  --> category --> column output name.  The grouping is on the sample and not on the variables given the fact the usually the
+name  --> category --> variation --> column output name.  The grouping is on the sample and not on the variables given the fact the usually the
 column outputs are more frequently used separated by samples. 
 
 ```python
@@ -412,15 +432,26 @@ out["columns"]["TTToSemiLeptonic__=1b"]["TTToSemiLeptonic_2018"].keys()
 # dict_keys(['baseline', '1b', '2b', '3b', '4b'])
 
 out["columns"]["TTToSemiLeptonic__=1b"]["TTToSemiLeptonic_2018"]["baseline"].keys()
+# dict_keys(['nominal'])
+
+out["columns"]["TTToSemiLeptonic__=1b"]["TTToSemiLeptonic_2018"]["baseline"]["nominal"].keys()
 # dict_keys(['LeptonGood_N', 'LeptonGood_pt', 'LeptonGood_eta', 'LeptonGood_phi', 'JetGood_N', 'JetGood_pt', 'JetGood_eta', 'JetGood_phi'])
 
-out["columns"]["TTToSemiLeptonic__=1b"]["TTToSemiLeptonic_2018"]["baseline"][
+out["columns"]["TTToSemiLeptonic__=1b"]["TTToSemiLeptonic_2018"]["baseline"]["nominal"][
     "JetGood_pt"
 ]
 # column_accumulator(array([ 73.79437 ,  60.94935 ,  59.455273, ..., 113.379875,  58.940334,
 #       57.60932 ], dtype=float32))
 ```
 
+
+### Other keys
+
+- `sumw2`: sum of the squared weights, same layout as `sumw`.
+- `sum_signOf_genweights`: sum of the signs of the generator weights, per dataset.
+- `processing_metadata`: the histograms of events and throughput per chunk (the variables declared with `metadata_hist=True`).
+- `processing_time`: processing time per dataset, in seconds.
+- For runs that save skimmed files: `skimmed_files`, `nskimmed_events` and `sum_genweights_skimmed`.
 
 ### Datasets metadata
 The dataset metadata is saved in the output to be able to reference the provenance of the

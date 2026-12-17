@@ -43,13 +43,13 @@ class Datacard:
     :param years: Years of data taking
     :type years: list[str]
     :param mc_processes: mc_processes
-    :type mc_processes: MCProcesses
+    :type mc_processes: ~pocket_coffea.utils.stat.processes.MCProcesses
     :param systematics: systematic uncertainties
-    :type systematics: Systematics
+    :type systematics: ~pocket_coffea.utils.stat.systematics.Systematics
     :param category: Category in datacard
     :type category: str
     :param data_processes: Data processes, defaults to None
-    :type data_processes: DataProcesses, optional
+    :type data_processes: ~pocket_coffea.utils.stat.processes.DataProcesses, optional
     :param mcstat: Whether to include MC statistics,
         you can also pass a dict with the options accepted by combine,
         defaults to True

@@ -12,7 +12,8 @@ python as:
 
 .. code-block:: bash
                 
-    python -m cProfile -o profiling/output.prof scripts/runner.py --cfg config.py --test -lf 10 -lc 10
+    mkdir -p profiling
+    python -m cProfile -o profiling/output.prof -m pocket_coffea run --cfg config.py -o output --test -lf 10 -lc 10
 
 Running on a few files should be enough to get stable results.
 
@@ -21,7 +22,7 @@ library
 
 .. code-block:: bash
                 
-      snakeviz output.prof -s 
+      snakeviz profiling/output.prof -s
 
 and open on a browser the link shown by the program.
 
@@ -33,7 +34,7 @@ For memory profiling we use the `memray <https://github.com/bloomberg/memray>`_ 
 
 .. code-block:: bash
 
-    python -m memray run -o profiling/memtest.bin scripts/runner.py --cfg config.py --test -lf 10 -lc 10
+    python -m memray run -o profiling/memtest.bin -m pocket_coffea run --cfg config.py -o output --test -lf 10 -lc 10
 
 the output can be visualized in many ways. One of the most useful is the `flamegraph`: 
 
@@ -47,5 +48,5 @@ Alternatively the process can be monitored **live** during execution by doing:
 
 .. code-block:: bash
 
-     memray run --live scripts/runner.py --cfg config/config.py --test -lf 10 -lc 10
+     python -m memray run --live -m pocket_coffea run --cfg config.py -o output --test -lf 10 -lc 10
 

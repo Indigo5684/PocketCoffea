@@ -78,7 +78,7 @@ PocketCoffea provides several ready-to-use calibrators in `pocket_coffea.lib.cal
 - **Name**: `"jet_calibration"`
 - **Purpose**: Applies Jet Energy Corrections (JEC) and Jet Energy Resolution (JER) smearing. If pT regression is requested for a jet type (`apply_pt_regr_MC`/`apply_pt_regr_Data`), it is applied first, before the JEC.
 - **Collections**: Configurable. Every jet collection listed in `jets_calibration.collection[year]` (e.g. `Jet`, `FatJet`) that has `apply_jec_MC`/`apply_jec_Data` enabled for its jet type is calibrated.
-- **Variations**: One `"{jet_type}_{source}Up"` / `"{jet_type}_{source}Down"` pair per entry configured in `jets_calibration.variations[jet_type][year]` (e.g. `"AK4PFchs_jecUp"`, `"AK4PFchs_jerDown"`).
+- **Variations**: One `"{jet_type}_{source}Up"` / `"{jet_type}_{source}Down"` pair per entry configured in `jets_calibration.variations[jet_type][year]` (e.g. `"AK4PFchs_JES_TotalUp"`, `"AK4PFchs_JERDown"`).
 - **Stored factors**: the corrected jets carry `jec_factor` (total JEC factor, pt / pt_raw before the smearing) and `jer_factor` (JER smearing factor, 1 for data or without JER), so that `pt = pt_raw * jec_factor * jer_factor`.
 - **Options**: the JEC can be applied [by level](#jec-applied-by-level) instead of with the compound correction, and each of the [Run3 jets mitigations](#run3-jets-mitigations) can be switched on separately.
 
@@ -89,12 +89,25 @@ PocketCoffea provides several ready-to-use calibrators in `pocket_coffea.lib.cal
 - **Variations**: Not yet implemented for the softdrop mass (only the nominal correction is available).
 - **Note**: Not part of `default_calibrators_sequence`; add it explicitly to your calibrator sequence if softdrop mass calibration is needed.
 
+### HEM2018Calibrator
+- **Name**: `"HEM2018"`
+- **Purpose**: One-sided 2018 HEM15/16 jet-response variation for MC. `HEM2018Down` scales the pt and mass of the tight-ID jets with pt > 15 GeV in the HEM region (0.80 for -2.5 < η < -1.3, 0.65 for -3.0 < η < -2.5, -1.57 < φ < -0.87); `HEM2018Up` is the nominal.
+- **Collections**: the AK4 CHS and Puppi jet collections of `jets_calibration.collection[year]`, for 2018 MC only.
+- **Variations**: `"HEM2018Up"`, `"HEM2018Down"`
+- **Dependencies**: after `JetsCalibrator` and before `METCalibrator`, so that the shift propagates to the Type-1 MET.
+
 ### METCalibrator
 - **Name**: `"met_type1_calibration"`
 - **Purpose**: Recomputes Type-1 corrected MET starting from the raw MET, propagating the jet corrections and, if they ran earlier in the sequence, the electron/muon scale and smearing corrections.
 - **Collections**: `["MET.pt", "MET.phi"]` or `["PuppiMET.pt", "PuppiMET.phi"]`, depending on `met_calibration.MET_collection`
 - **Variations**: `"unclust_EnUp"`, `"unclust_EnDown"` (unclustered energy variations)
 - **Dependencies**: Must run after `JetsCalibrator`, and after any electron/muon calibrators whose corrections should be propagated to the MET (it compares the original and calibrated `Electron.pt`/`Muon.pt` to do so)
+- **Switches** in `met_calibration.<year>`: `apply_MC` and `apply_data` turn the Type-1 recomputation on for simulation and for data. In the default parameters `apply_MC` is `True` for every year, and `apply_data` is `False` for the Run 2 years (2016 to 2018, NanoAODv9 and v15) and `True` for Run 3.
+
+:::{warning}
+A switched-off `METCalibrator` does not keep the NanoAOD MET: it writes the raw MET (`RawMET_collection`) to the MET collection, without any Type-1 correction. With the default parameters, Run 2 data therefore get the raw MET while Run 2 simulation gets the recomputed Type-1 MET. For Run 2, set `apply_data: True` for your years, or leave `METCalibrator` out of the sequence to keep the NanoAOD Type-1 MET in both data and simulation.
+:::
+
 - **Optional settings** in `met_calibration.<year>` (the defaults keep the previous behaviour):
   - `Jet_collection`: the jet collection propagated to the MET. An analysis that rewrites `Jet` (for example with a regression) can calibrate a copy of the standard AK4 jets with the standard JEC and point the MET to it (the Type-1 MET is built from the standard AK4 jets with the recommended JEC: [JMAR MET corrections](https://cms-jme-jmar.docs.cern.ch/recommendations/met/corrections/)).
   - `max_abs_eta` (default: no cut): only jets with |η| below this value enter the Type-1 sum, in both the jet collection and `CorrT1METJet`. The JERC Type-1 recipe uses 5.2 ([Type-1 MET worked example](https://cms-jme-jerc.docs.cern.ch/tex/Type1MET.pdf), section 1.4).
@@ -105,7 +118,7 @@ PocketCoffea provides several ready-to-use calibrators in `pocket_coffea.lib.cal
 ### ElectronsScaleCalibrator
 - **Name**: `"electron_scale_and_smearing"`
 - **Purpose**: Applies electron energy scale (data) and resolution smearing (MC) corrections
-- **Collections**: `["Electron.pt", "Electron.pt_original"]`
+- **Collections**: `["Electron.pt", "Electron.pt_original", "Electron.energyErr"]`
 - **Variations**: `"ele_scaleUp/Down"`, `"ele_smearUp/Down"` (MC only)
 - **Random numbers**: the smearing draws one normal number per electron from a correctionlib `hashprng` keyed on the event number, the luminosity block and the supercluster eta and phi of the electron (`lib/object_random.py`). An electron gets the same smeared pT whatever the chunk size, the input file (NanoAOD, skim or hadd-ed skim) or the skim cuts. `ele_smearUp/Down` reuse the nominal number.
 
@@ -131,7 +144,32 @@ lepton_scale_factors:
       variations: sources
 ```
 
-`default_calibrators_sequence` runs these in the order `[JetsCalibrator, ElectronsScaleCalibrator, MuonsCalibrator, METCalibrator]` (`JetsSoftdropMassCalibrator` is not included).
+`default_calibrators_sequence` runs these in the order `[JetsCalibrator, HEM2018Calibrator, ElectronsScaleCalibrator, MuonsCalibrator, METCalibrator]` (`JetsSoftdropMassCalibrator` and `MuonsRochesterCalibrator` are not included).
+
+### Lepton calibrators by year
+
+The lepton calibrators are switched on or off per year in the parameters. A switched-off calibrator changes nothing and
+declares no variations. The defaults are:
+
+| Calibrator | Switch (`lepton_scale_factors.…`) | Run 2, NanoAODv9 (`2016_PreVFP` … `2018`) | Run 2, NanoAODv15 (`…_v15`) | Run 3 (`2022_preEE` … `2026`) |
+|---|---|---|---|---|
+| `ElectronsScaleCalibrator` | `electron_sf.scale_and_smearing.apply` | off | on | on |
+| `MuonsCalibrator` | `muon_sf.scale_and_resolution.apply` | off | off | on |
+| `MuonsRochesterCalibrator` | `muon_sf.rochester.apply` | on | on | off |
+
+`MuonsRochesterCalibrator` is not in `default_calibrators_sequence`, so with the default sequence Run 2 muons get no
+momentum correction at all. A Run 2 analysis that needs one adds the Rochester calibrator to its sequence, before
+`METCalibrator`:
+
+```python
+from pocket_coffea.lib.calibrators.common import (
+    JetsCalibrator, HEM2018Calibrator, ElectronsScaleCalibrator, METCalibrator,
+)
+from pocket_coffea.lib.calibrators.legacy.legacy_calibrators import MuonsRochesterCalibrator
+
+calibrators = [JetsCalibrator, HEM2018Calibrator, ElectronsScaleCalibrator,
+               MuonsRochesterCalibrator, METCalibrator]
+```
 
 ## Configuration
 
@@ -188,13 +226,13 @@ Calibrators read their configuration from the parameters system. Example for jet
 # params/jets_calibration.yaml
 jets_calibration:
   collection:
-    2022:
+    2022_preEE:
       AK4PFchs: "Jet"
       AK8PFPuppi: "FatJet"
 
   jet_types:
     AK4PFchs:
-        2016_PreVFP:
+      2016_PreVFP:
         json_path: ${cvmfs:Run2-2016preVFP-UL-NanoAODv9,JME,jet_jerc.json.gz}
         jec_mc: Summer19UL16APV_V7_MC
         jec_data:
@@ -205,23 +243,25 @@ jets_calibration:
           F: Summer19UL16APV_RunEF_V7_DATA
         jer: Summer20UL16APV_JRV3_MC
         level: L1L2L3Res
-    ... 
+      # ... other years and jet types
 
 
   apply_jec_MC:
-    2022:
+    2022_preEE:
       AK4PFchs: true
       AK8PFPuppi: true
 
   apply_jec_Data:
-    2022:
+    2022_preEE:
       AK4PFchs: true
       AK8PFPuppi: false
 
+  # variations are keyed by jet type, then year (unlike collection and apply_jec_*)
   variations:
-    2022:
-      AK4PFchs: ["jec", "jer"]
-      AK8PFPuppi: ["jec"]
+    AK4PFchs:
+      2022_preEE: ["JES_Total", "JER"]
+    AK8PFPuppi:
+      2022_preEE: ["JES_Total"]
 ```
 
 ### JEC applied by level
@@ -519,10 +559,10 @@ class AdvancedCalibrator(Calibrator):
 
 ### Variation Naming Convention
 
-Systematic variations should follow the pattern: `"{source}Up"` / `"{source}Down"` where `source` describes the uncertainty source (e.g., "AK4PFchs_jec", "AK4PFchs_jer", "ele_scale").
+Systematic variations should follow the pattern: `"{source}Up"` / `"{source}Down"` where `source` describes the uncertainty source (e.g., "AK4PFchs_JES_Total", "AK4PFchs_JER", "ele_scale").
 
 Examples:
-- `"AK4PFchs_jecUp"`, `"AK4PFchs_jerDown"` (from `JetsCalibrator`)
+- `"AK4PFchs_JES_TotalUp"`, `"AK4PFchs_JERDown"` (from `JetsCalibrator`)
 - `"ele_scaleUp"`, `"ele_scaleDown"` (from `ElectronsScaleCalibrator`)
 
 ### Configuration in Analysis

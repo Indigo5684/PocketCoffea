@@ -91,9 +91,9 @@ This page keeps track of major and minor changes between versions. Breaking chan
 - Tested the Swan AF and INFN AF
 
 
-#### Breaking changes
+### Breaking changes
 
-##### Default skim
+#### Default skim
 - Some skimming cuts were included by default in the base workflow and may be unnoticed by the users
 [PR#193](https://github.com/PocketCoffea/PocketCoffea/pull/193). For maximum transparency we have removed those cuts
 from the base workflow and made the cutting functions available to be used in the configuration.  The functions were: 
@@ -112,7 +112,7 @@ cfg = Configurator(skim=[get_nPVgood(1), eventFlags, goldenJson])
 
 This change is enough to preserve the same cuts applied before 0.9.5.
 
-##### Jet selection function
+#### Jet selection function
 The signature of the jet cleaning function used often in the object preselection step of processor has been changes to
 add explicitely the year argument. 
 

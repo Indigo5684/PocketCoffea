@@ -549,6 +549,8 @@ class Shape:
                     new_hist_view = new_hist.view()
                     warn_msg = f"WARNING: Sample {s} is missing variations in the axis `{axis_name}`. Filling the {axis_name} with nominal values.\nMissing variations: {categories_missing}"
                     warn_flag = False
+                    # Copy the underflow and overflow bins too
+                    new_hist_view = new_hist.view(flow=True)
                     for category_other in categorical_axes_dict[axis_name_other]:
                         index_other = axis_other.index(category_other)
                         for category in categories:
@@ -556,9 +558,9 @@ class Shape:
                             # Fill the missing categories with the nominal values
                             if category in categories_missing:
                                 warn_flag = True
-                                new_hist_view[index_other, index_category, :] = h[{axis_name_other: category_other, axis_name: "nominal"}].view()
+                                new_hist_view[index_other, index_category, :] = h[{axis_name_other: category_other, axis_name: "nominal"}].view(flow=True)
                             else:
-                                new_hist_view[index_other, index_category, :] = h[{axis_name_other: category_other, axis_name: category}].view()
+                                new_hist_view[index_other, index_category, :] = h[{axis_name_other: category_other, axis_name: category}].view(flow=True)
                     if warn_flag:
                         print(warn_msg)
                     self.h_dict[s] = new_hist

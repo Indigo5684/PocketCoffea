@@ -1025,6 +1025,25 @@ class BaseProcessorABC(processor.ProcessorABC, ABC):
         return self.output
 
 
+    def get_sumgenweights_for_sample(self, output, sample):
+        '''Return the dictionary of sums of generator weights, by dataset, that
+        the outputs of `sample` are divided by, or None if they are not rescaled
+        (data, or neither `genWeight` nor `signOf_genWeight` in the sample's
+        inclusive weights). `sample` is a sample name, not a subsample name.
+        '''
+        if not self.cfg.samples_metadata[sample]['isMC']:
+            return None
+        wei = self.cfg.weights_config[sample]['inclusive']
+        if 'signOf_genWeight' in wei and 'genWeight' not in wei:
+            return output["sum_signOf_genweights"]
+        elif "genWeight" in wei and "signOf_genWeight" not in wei:
+            return output["sum_genweights"]
+        elif "genWeight" in wei and "signOf_genWeight" in wei:
+            print("!!! Both genWeight and signOf_genWeight are present in the weights config. This is not allowed.")
+            print("Using sum_genweights for rescaling by default")
+            return output["sum_genweights"]
+        return None
+
     def rescale_sumgenweights(self, output):
         # rescale each variable
         for var, vardata in output["variables"].items():
@@ -1034,22 +1053,8 @@ class BaseProcessorABC(processor.ProcessorABC, ABC):
                     # This information is taken from a weights config file for each _sample_
                     # Getting the original sample name to check weights config
                     sample = self.cfg.subsamples_reversed_map[samplename] #needed for subsamples
-                    if not self.cfg.samples_metadata[sample]['isMC']:
-                        continue
-                    wei = self.cfg.weights_config[sample]['inclusive']
-                    rescale = True
-                    if 'signOf_genWeight' in wei and 'genWeight' not in wei:
-                        sumgenw_dict = output["sum_signOf_genweights"]
-                    elif "genWeight" in wei and "signOf_genWeight" not in wei:
-                        sumgenw_dict = output["sum_genweights"]
-                    elif "genWeight" in wei and "signOf_genWeight" in wei:
-                        print("!!! Both genWeight and signOf_genWeight are present in the weights config. This is not allowed.")
-                        print("Using sum_genweights for rescaling by default")
-                        sumgenw_dict = output["sum_genweights"]
-                    else:
-                        rescale = False
-
-                    if rescale and dataset in sumgenw_dict:
+                    sumgenw_dict = self.get_sumgenweights_for_sample(output, sample)
+                    if sumgenw_dict is not None and dataset in sumgenw_dict:
                         scaling = 1/sumgenw_dict[dataset]
                         # it  means that's a MC sample
                         histo *= scaling
@@ -1060,22 +1065,8 @@ class BaseProcessorABC(processor.ProcessorABC, ABC):
                 # Getting the first sample for the dataset in the "sumw" output
                 # it is working also for subsamples before the first sample key is the primary sample
                 sample_from_dataset = list(dataset_data.keys())[0]
-                if not self.cfg.samples_metadata[sample_from_dataset]['isMC']:
-                    continue
-                wei = self.cfg.weights_config[sample_from_dataset]['inclusive']
-                rescale = True
-                if 'signOf_genWeight' in wei and 'genWeight' not in wei:
-                    sumgenw_dict = output["sum_signOf_genweights"]
-                elif "genWeight" in wei and "signOf_genWeight" not in wei:
-                    sumgenw_dict = output["sum_genweights"]
-                elif "genWeight" in wei and "signOf_genWeight" in wei:
-                    print("!!! Both genWeight and signOf_genWeight are present in the weights config. This is not allowed.")
-                    print("Using sum_genweights for rescaling by default")
-                    sumgenw_dict = output["sum_genweights"]
-                else:
-                    rescale = False
-
-                if rescale and dataset in sumgenw_dict:
+                sumgenw_dict = self.get_sumgenweights_for_sample(output, sample_from_dataset)
+                if sumgenw_dict is not None and dataset in sumgenw_dict:
                     scaling = 1 / sumgenw_dict[dataset]
                     for sample in dataset_data.keys():
                         if "nominal" not in dataset_data[sample].keys():
@@ -1088,22 +1079,8 @@ class BaseProcessorABC(processor.ProcessorABC, ABC):
         for cat, catdata in output["sumw2"].items():
             for dataset, dataset_data in catdata.items():
                 sample_from_dataset = list(dataset_data.keys())[0]
-                if not self.cfg.samples_metadata[sample_from_dataset]['isMC']:
-                    continue
-                wei = self.cfg.weights_config[sample_from_dataset]['inclusive']
-                rescale = True
-                if 'signOf_genWeight' in wei and 'genWeight' not in wei:
-                    sumgenw_dict = output["sum_signOf_genweights"]
-                elif "genWeight" in wei and "signOf_genWeight" not in wei:
-                    sumgenw_dict = output["sum_genweights"]
-                elif "genWeight" in wei and "signOf_genWeight" in wei:
-                    print("!!! Both genWeight and signOf_genWeight are present in the weights config. This is not allowed.")
-                    print("Using sum_genweights for rescaling by default")
-                    sumgenw_dict = output["sum_genweights"]
-                else:
-                    rescale = False
-
-                if rescale and dataset in sumgenw_dict:
+                sumgenw_dict = self.get_sumgenweights_for_sample(output, sample_from_dataset)
+                if sumgenw_dict is not None and dataset in sumgenw_dict:
                     scaling = 1/sumgenw_dict[dataset]**2
                     for sample in dataset_data.keys():
                         for variation in dataset_data[sample].keys():

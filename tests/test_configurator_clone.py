@@ -64,6 +64,7 @@ def test_jobs_load_the_subclass(config, tmp_path):
         def __init__(self):
             self.config = config
             self.jobs_dir = self.outputdir = str(tmp_path)
+            self.run_options = {}
 
         def get(self):
             pass

@@ -157,7 +157,10 @@ def dump_ak_array(
         dirname = os.path.dirname(destination)
         pathlib.Path(dirname).mkdir(parents=True, exist_ok=True)
         shutil.copy(local_file, destination)
-        assert os.path.isfile(destination)
+        # A copy cut short (e.g. on a network mount) must fail the chunk, not leave a truncated file.
+        # Not an OSError, which skip-bad-files takes for a bad input file.
+        if not os.path.isfile(destination) or os.path.getsize(destination) != os.path.getsize(local_file):
+            raise RuntimeError(f"Copy of {local_file} to {destination} is incomplete")
     pathlib.Path(local_file).unlink()
 
 

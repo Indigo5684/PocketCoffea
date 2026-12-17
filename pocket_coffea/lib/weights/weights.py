@@ -5,6 +5,7 @@ from collections import defaultdict
 from abc import ABC, ABCMeta, abstractmethod
 from typing import ClassVar, Callable, Any, List, Union
 import awkward as ak
+from pocket_coffea.lib.class_registry import register_class
 
 
 ### Dataclasses to represent the weights to be passed to the WeightsManager
@@ -44,10 +45,8 @@ class WeightWrapperMeta(ABCMeta):
                     # cloudpickle is used.
                     return cls
                 weight_name = clsdict["name"]
-                if weight_name not in metacls.weight_classes:
-                    metacls.weight_classes[weight_name] = cls
-                else:
-                    raise ValueError(f"Weight with name {weight_name} already registered. Please use a different name.")
+                # The same file loaded again replaces its classes; another class raises.
+                register_class(metacls.weight_classes, weight_name, cls, "Weight", [__file__])
         return cls
 
 

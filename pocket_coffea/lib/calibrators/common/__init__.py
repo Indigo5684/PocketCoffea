@@ -1,9 +1,19 @@
-from .common import JetsCalibrator, METCalibrator, ElectronsScaleCalibrator, MuonsCalibrator, default_calibrators_sequence
+from .common import (
+    JetsCalibrator,
+    JetsSoftdropMassCalibrator,
+    HEM2018Calibrator,
+    METCalibrator,
+    ElectronsScaleCalibrator,
+    MuonsCalibrator,
+    default_calibrators_sequence,
+)
 
 __all__ = [
     'JetsCalibrator',
-    'METCalibrator', 
+    'JetsSoftdropMassCalibrator',
+    'HEM2018Calibrator',
+    'METCalibrator',
     'ElectronsScaleCalibrator',
-    'MuonsCalibrator'
-    'default_calibrators_sequence'
+    'MuonsCalibrator',
+    'default_calibrators_sequence',
 ]

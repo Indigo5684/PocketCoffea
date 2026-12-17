@@ -35,6 +35,7 @@ from pocket_coffea.utils.job_progress import (
 )
 from pocket_coffea.utils.job_split import save_jobs_config, split_fileset
 from pocket_coffea.utils.network import get_proxy_path
+from pocket_coffea.utils.job_split import load_jobs_config
 from pocket_coffea.utils.rucio import get_xrootd_sites_map, get_rucio_client
 from pocket_coffea.utils.site_rewrite import (
     extract_failed_url, find_other_file, normalize_rse,
@@ -118,7 +119,7 @@ def release_check_jobs_lock(jobs_folder, session_id):
 def load_current_contract(jobs_folder):
     folder = _resolve_jobs_folder(jobs_folder)
     try:
-        metadata = yaml.safe_load((folder / "jobs_config.yaml").read_text()) or {}
+        metadata = load_jobs_config(folder / "jobs_config.yaml") or {}
         submission = metadata["submission"]
         if submission["format_version"] != 1:
             raise ValueError

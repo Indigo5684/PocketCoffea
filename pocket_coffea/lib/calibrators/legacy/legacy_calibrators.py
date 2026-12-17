@@ -2,7 +2,7 @@ from ..calibrator import Calibrator
 import numpy as np
 import awkward as ak
 import cachetools
-import copy
+from pocket_coffea.lib.jets import apply_pt_regression, parse_jet_variation
 from pocket_coffea.lib.calibrators.legacy.legacy_jet_correction import jet_correction
 from pocket_coffea.lib.calibrators.legacy.roccor_wrapper import RoccoR as RoccoRWrapper
 from pocket_coffea.utils.utils import get_random_seed, get_nano_version
@@ -112,25 +112,10 @@ class JetsCalibrator(Calibrator):
             for jet_coll_name, jets in self.jets_calibrated.items():
                 out[jet_coll_name] = jets
         else:
-            # get the jet type from the variation name
-            variation_parts = variation.split("_")
-            jet_type = variation_parts[0]
-            if jet_type not in self.jet_calib_param.collection[self.year]:
-                raise ValueError(f"Jet type {jet_type} not found in the parameters for year {self.year}.")
-            # get the variation type from the variation name
-            if variation.endswith("Up"):
-                variation_type = "_".join(variation_parts[1:])[:-2]  # remove 'Up'
-                direction = "up"
-            elif variation.endswith("Down"):
-                variation_type = "_".join(variation_parts[1:])[:-4]  # remove 'Down'
-                direction = "down"
-            else:
-                raise ValueError(f"JET Variation {variation} is not recognized. It should end with 'Up' or 'Down'.")
-           
-            # get the jet collection name from the parameters
-            jet_coll_name = self.jet_calib_param.collection[self.year][jet_type]
-            if jet_coll_name not in self.jets_calibrated:
-                raise ValueError(f"Jet collection {jet_coll_name} not found in the calibrated jets.")
+            # get the jet collection, the variation type and the direction from the variation name
+            jet_coll_name, variation_type, direction = parse_jet_variation(
+                variation, self.jet_calib_param.collection[self.year], self.jets_calibrated, self.year
+            )
             # Apply the variation to the jets
             if direction == "up":
                 out[jet_coll_name] = self.jets_calibrated[jet_coll_name][variation_type].up
@@ -246,111 +231,18 @@ class JetsPtRegressionCalibrator(JetsCalibrator):
 
     def apply_regression(self, jets, jet_type, regression_params=None):
         """
-        Apply PNet regression to jets.
-        
+        Apply pT regression to jets: see ``pocket_coffea.lib.jets.apply_pt_regression``.
+
         Args:
             jets: Jets collection to apply regression on
-            
+            jet_type: Type of jet regression to apply
+            regression_params: Parameters for regression selection cuts
+
         Returns:
-            Dictionary with calibrated jet collection # TODO: change
+            Jets collection with the regressed pt and mass
+            Mask of jets where regression was applied
         """
-        # Apply regression only to specific jet types (AK4PFPuppi, AK4PFchs)
-        # This check should ideally be done based on jet type parameter, but for now
-        # we assume it's applied to the main Jet collection
-
-        # Flatten jets for easier processing
-        j_flat, nj = ak.flatten(jets), ak.num(jets)
-
-        if "PNet" in jet_type:
-            # Use PNet regression
-            pt_raw_corr='PNetRegPtRawCorr'
-            pt_raw_corr_neutrino='PNetRegPtRawCorrNeutrino'
-            btag_b='btagPNetB'
-            btag_cvl='btagPNetCvL'
-            do_plus_neutrino = "PlusNeutrino" in jet_type
-        elif "UParT" in jet_type:
-            # Use UParTAK4 regression
-            pt_raw_corr='UParTAK4RegPtRawCorr'
-            pt_raw_corr_neutrino='UParTAK4RegPtRawCorrNeutrino'
-            btag_b='btagUParTAK4B'
-            btag_cvl='btagUParTAK4CvL'
-            do_plus_neutrino = "PlusNeutrino" in jet_type
-        else:
-            raise ValueError(f"Regression algorithm {jet_type} is not supported."+
-                             " Supported algorithms are: PNet, UParT.")
-
-        # Check if required fields exist
-        required_fields = ['rawFactor', pt_raw_corr, pt_raw_corr_neutrino, btag_b, btag_cvl]
-        missing_fields = [field for field in required_fields if field not in j_flat.fields]
-
-        if missing_fields:
-            # If required fields are missing, raise an error
-            raise ValueError(f"Missing required fields for regression: {', '.join(missing_fields)}. " +
-                             "Please ensure the jets collection contains the necessary fields for regression.")
-
-        # Get the regression factor
-        if "PNet" in jet_type:
-            reg_j_factor = j_flat[pt_raw_corr]
-            if do_plus_neutrino:
-                reg_j_factor = reg_j_factor * j_flat[pt_raw_corr_neutrino]
-        elif "UParT" in jet_type:
-            if do_plus_neutrino:
-                reg_j_factor = j_flat[pt_raw_corr_neutrino]
-            else:                
-                reg_j_factor = j_flat[pt_raw_corr]
-                
-        # Obtain the regressed PT and Mass
-        reg_j_pt = (
-            j_flat["pt"]
-            * (1 - j_flat["rawFactor"])
-            * reg_j_factor
-        )
-        reg_j_mass = (
-            j_flat["mass"]
-            * (1 - j_flat["rawFactor"])
-            * reg_j_factor
-        )
-
-        if regression_params is None:
-            reg_mask = ak.ones_like(reg_j_pt, dtype=bool)
-        else:   
-            # If regression parameters are provided, we use them
-            # to select the jets to apply the regression to
-            cut_btagB=getattr(regression_params, 'cut_btagB', -1.)
-            cut_btagCvL=getattr(regression_params, 'cut_btagCvL', -1.)
-        
-            # Select which jets to apply the regression to (cuts are provided via parameter yaml)
-            reg_mask = (j_flat[btag_b] >= cut_btagB) | (j_flat[btag_cvl] >= cut_btagCvL)
-
-        # Apply regression only to jets where the regression is not 0
-        reg_mask = (reg_mask) & (j_flat[pt_raw_corr] != 0) & (j_flat[pt_raw_corr_neutrino] != 0)
-
-        # WARNING: Keeping both regressed and not regressed jets
-        # can lead to issues if the regression is applied on only
-        # part of the jets because the JEC should be applied ONLY
-        # to the jets that have the regression applied.
-        # This is why we throw away the jets that do not have the regression applied
-
-        # An alternative is to apply the regression only to the jets that have the regression applied
-        # but then the JEC would be wrong for these jets
-        # Apply regression where mask is True, keep original values otherwise
-        new_j_pt = ak.unflatten(reg_j_pt, nj)
-
-        new_j_mass = ak.unflatten(reg_j_mass, nj)
-
-        # Update the raw factor to 0 for the jets where regression is applied
-        # because the regressed pt is the new pt raw
-        new_raw_factor_flat = ak.zeros_like(j_flat['rawFactor'])
-        new_raw_factor = ak.unflatten(new_raw_factor_flat, nj)
-        
-        # Replace the PT and Mass variables in the original jets collection
-        reg_mask_unflatten=ak.unflatten(reg_mask, nj)
-        jets_regressed = copy.copy(jets)
-        jets_regressed = ak.with_field(jets_regressed, new_j_pt, 'pt')
-        jets_regressed = ak.with_field(jets_regressed, new_j_mass, 'mass')
-        jets_regressed = ak.with_field(jets_regressed, new_raw_factor, 'rawFactor')
-
-        return jets_regressed, reg_mask_unflatten
+        return apply_pt_regression(jets, jet_type, regression_params)
 
 class MuonsRochesterCalibrator(Calibrator):
     """

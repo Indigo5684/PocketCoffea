@@ -419,6 +419,15 @@ class Configurator:
         elif isinstance(categories, CartesianSelection):
             self.categories = categories
 
+    def _warn_mc_only_weight_for_data(self, weight, sample):
+        '''Warn that a weight listed for a data (sub)sample is dropped because it is MC only.'''
+        warn(
+            f"Weight '{weight}' is listed for the data sample '{sample}' in the weights configuration, "
+            "but it is defined with isMC_only=True, so it is not applied to that sample. "
+            "Define it with isMC_only=False to apply it to data.",
+            stacklevel=2,
+        )
+
     def load_weights_config(self, wcfg):
         '''This function loads the weights definition and prepares a list of
         weights to be applied for each sample and category'''
@@ -484,11 +493,13 @@ class Configurator:
                         if is_subsample:
                             if not self.samples_metadata[basesample]["isMC"] and self.available_weights[w].isMC_only:
                                 # Do not add in the data weights configuration if the weight is MC only
+                                self._warn_mc_only_weight_for_data(w, sample)
                                 continue
                             self.weights_config[basesample]["by_subsample"][sample]["inclusive"].append(w)
                         else:
                             if not self.samples_metadata[sample]["isMC"] and self.available_weights[w].isMC_only:
                                 # Do not add in the data weights configuration if the weight is MC only
+                                self._warn_mc_only_weight_for_data(w, sample)
                                 continue
                             self.weights_config[sample]["inclusive"].append(w)
 
@@ -506,6 +517,7 @@ class Configurator:
                                 )
                                 if not self.samples_metadata[sample]["isMC"] and self.available_weights[w].isMC_only:
                                     # Do not add in the data weights configuration if the weight is MC only
+                                    self._warn_mc_only_weight_for_data(w, sample)
                                     continue
                                 self.requested_weights.append(w)
                                 self.weights_config[sample]["bycategory"][cat].append(w)
@@ -519,6 +531,7 @@ class Configurator:
                                 )
                                 if not self.samples_metadata[basesample]["isMC"] and self.available_weights[w].isMC_only:
                                     # Do not add in the data weights configuration if the weight is MC only
+                                    self._warn_mc_only_weight_for_data(w, sample)
                                     continue
                                 self.requested_weights.append(w)
                                 self.weights_config[basesample]["by_subsample"][sample]["bycategory"][cat].append(w)

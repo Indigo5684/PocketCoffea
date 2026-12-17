@@ -25,6 +25,7 @@ from ..lib.hist_manager import Axis, HistConf
 from ..lib.weights.weights_manager import check_duplicate_weights
 from ..utils import build_jets_calibrator
 from ..utils.metadata import to_bool
+from ..utils.fileset_checks import add_dataset, check_duplicate_files
 
 from pprint import PrettyPrinter
 
@@ -320,6 +321,9 @@ class Configurator:
         self.loaded = True
 
     def load_datasets(self):
+        '''Read the datasets that pass the filter from the JSON files. A dataset defined twice
+        with different content, or a file listed twice for a sample and year, is an error.'''
+        loaded, sources = {}, {}
         for json_dataset in self.datasets_cfg["jsons"]:
             ds_dict = json.load(open(json_dataset))
             ds_filter = self.datasets_cfg.get("filter", None)
@@ -336,9 +340,12 @@ class Configurator:
                         if ds["metadata"]["year"] not in ds_filter["year"]:
                             pass_filter = False
                     if pass_filter:
-                        self.filesets[key] = ds
+                        add_dataset(loaded, key, ds, json_dataset, sources)
             else:
-                self.filesets.update(ds_dict)
+                for key, ds in ds_dict.items():
+                    add_dataset(loaded, key, ds, json_dataset, sources)
+        check_duplicate_files(loaded)
+        self.filesets.update(loaded)
 
     def set_filesets_manually(self, filesets):
         '''This function sets the filesets directly, usually before the configuration is loaded.

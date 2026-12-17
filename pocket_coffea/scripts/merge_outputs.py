@@ -91,6 +91,30 @@ def process_failed(mark_failed, statusfile, job_dir, job_name, message="missing"
     else:
         print(f"[red]Job {job_name} output is {message}[/]")
 
+JOB_MARKERS = ("idle", "running", "done", "failed")
+
+
+def has_job_markers(job_dir):
+    """True if the jobs directory holds the status files written by the condor job script."""
+    return any(glob(f"{job_dir}/*.{marker}") for marker in JOB_MARKERS)
+
+
+def stale_job_output(job_dir, job_name, job, outputs, use_markers):
+    """Why the outputs of a job cannot be merged although they exist, or None.
+
+    An output found in the output directory may be left by an earlier submission: the job
+    must be marked done, and its outputs must be newer than its fileset file.
+    """
+    if use_markers and not os.path.exists(f"{job_dir}/{job_name}.done"):
+        status = [m for m in JOB_MARKERS if os.path.exists(f"{job_dir}/{job_name}.{m}")]
+        return f"not from this submission: the job is not done (status: {', '.join(status) or 'none'})"
+    fileset_file = job.get("fileset_file")
+    if fileset_file and os.path.exists(fileset_file):
+        if any(os.path.getmtime(out) < os.path.getmtime(fileset_file) for out in outputs):
+            return f"older than the job's fileset {fileset_file}, so not from this submission"
+    return None
+
+
 def append_configs(c1, c2):
     """
     Merges config c2 into c1. Updates dicts, extends lists, 
@@ -256,6 +280,7 @@ def merge_outputs(inputfiles, outputfile, jobs_config=None, force=False, replace
 
         # First check that the jobs are done
         nfailed = 0
+        use_markers = has_job_markers(job_dir)
         with Progress() as progress:
             task_ = progress.add_task("[cyan]Checking output files from jobs...[/]", total=len(list(jobs_list.keys())))
             for job_name, job in jobs_list.items():
@@ -276,6 +301,10 @@ def merge_outputs(inputfiles, outputfile, jobs_config=None, force=False, replace
                         alldone = False
                         process_failed(mark_failed, statusfile, job_dir, job_name, message="missing")
                         nfailed += 1
+                    elif (reason := stale_job_output(job_dir, job_name, job, this_job_outputs, use_markers)):
+                        alldone = False
+                        process_failed(mark_failed, statusfile, job_dir, job_name, message=reason)
+                        nfailed += 1
                     else:
                         output_files.extend(this_job_outputs)
                         for this_job_output in this_job_outputs:
@@ -291,6 +320,10 @@ def merge_outputs(inputfiles, outputfile, jobs_config=None, force=False, replace
                     elif (size := os.path.getsize(job['output_file'])) < 10:                        
                         alldone = False
                         process_failed(mark_failed, statusfile, job_dir, job_name, message=f"corrupted (size is {size:.0f} bytes)")
+                        nfailed += 1
+                    elif (reason := stale_job_output(job_dir, job_name, job, [job['output_file']], use_markers)):
+                        alldone = False
+                        process_failed(mark_failed, statusfile, job_dir, job_name, message=reason)
                         nfailed += 1
                     else:
                         output_files.append(job['output_file'])

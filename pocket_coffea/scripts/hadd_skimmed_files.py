@@ -211,6 +211,43 @@ def do_hadd(group, overwrite=False):
         return outputfile, 1
     return outputfile, 0
 
+def _read_hadd_manifest(path, df, datasets, outputdir):
+    """Groups of ``datasets`` in the ``hadd.json`` written by the hadd run.
+
+    ``--check`` validates these, not groups rebuilt from its own ``-e``/``-f`` options: with
+    other options than the hadd run, the rebuilt groups do not match the files on disk.
+    Returns the groups and the datasets that are not in the file. Stops if the file belongs to
+    another hadd run (other output folder or other skimmed files).
+    """
+    with open(path) as f:
+        manifest = json.load(f)
+
+    def local_dir(folder):
+        return os.path.abspath(_strip_xrootd_prefix(folder))
+
+    groups, not_in_manifest = {}, []
+    for dataset in datasets:
+        if dataset not in manifest:
+            not_in_manifest.append(dataset)
+            continue
+        groups[dataset] = conf = defaultdict(dict, manifest[dataset])
+        if outputdir and any(
+            local_dir(os.path.dirname(outfile)) != local_dir(f"{outputdir}/{dataset}")
+            for outfile in conf["files"]
+        ):
+            raise click.ClickException(
+                f"{path} has the outputs of {dataset} in another folder than {outputdir}. Run "
+                "--check in the directory of the hadd run, with the same --outputdir."
+            )
+        inputs = [file for group in conf["files"].values() for file in group]
+        if sorted(inputs) != sorted(df["skimmed_files"][dataset]):
+            raise click.ClickException(
+                f"The skimmed files of {dataset} in {path} are not those of --files-list. Run "
+                "--check with the file used for the hadd run, or run the hadd again."
+            )
+    return groups, not_in_manifest
+
+
 @click.command()
 @click.option(
     '-fl',
@@ -245,7 +282,9 @@ def do_hadd(group, overwrite=False):
         "exists, opens as ROOT, contains an Events tree, and has the expected "
         "number of entries. Writes hadd_failed.json (same shape as hadd.json, "
         "containing only the failing groups), hadd_failed.txt (one line per "
-        "failure) and hadd_failed_splitbyfile.sub for resubmission."
+        "failure) and hadd_failed_splitbyfile.sub for resubmission. The groups "
+        "are read from the hadd.json of the hadd run in the current directory, "
+        "which is not changed; --events and --files are used only without it."
     ),
 )
 def hadd_skimmed_files(files_list,  outputdir, filter_samples,
@@ -325,9 +364,18 @@ def hadd_skimmed_files(files_list,  outputdir, filter_samples,
             groups_metadata[dataset]["files"][outfile] = group[:]
             groups_metadata[dataset]["nevents_per_outfile"][outfile] = nevents_tot
 
-    print(f"We will hadd {len(workload)} groups of files.")
-    print("Samples:", groups_metadata.keys())
-    json.dump(groups_metadata, open("hadd.json", "w"), indent=2)
+    not_in_manifest = []
+    if not check:
+        print(f"We will hadd {len(workload)} groups of files.")
+        print("Samples:", groups_metadata.keys())
+        json.dump(groups_metadata, open("hadd.json", "w"), indent=2)
+    elif os.path.exists("hadd.json"):
+        print("Checking the groups in hadd.json.")
+        groups_metadata, not_in_manifest = _read_hadd_manifest(
+            "hadd.json", df, list(groups_metadata), outputdir)
+    else:
+        print("No hadd.json in this directory: the groups are rebuilt from the options, which "
+              "must be those of the hadd run (--events, --files).")
 
     if check:
         existence_only = not root_available and not uproot_available
@@ -379,9 +427,11 @@ def hadd_skimmed_files(files_list,  outputdir, filter_samples,
         print(f"  Unreadable:   {n_unreadable}")
         print(f"  Wrong events: {n_wrong}")
         print(f"  Total failed: {n_failed} / {len(check_items)}")
+        if not_in_manifest:
+            print(f"  NOT CHECKED, not in hadd.json: {', '.join(not_in_manifest)}")
 
         if n_failed == 0:
-            print("\nAll output files are present and look healthy.")
+            print("\nAll checked output files are present and look healthy.")
             return
 
         # Detailed listing of failures

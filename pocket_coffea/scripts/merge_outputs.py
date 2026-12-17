@@ -11,6 +11,7 @@ from pocket_coffea.utils.filter_output import TypeChecker, get_datasets_in_outpu
 from pocket_coffea.utils.skim import save_skimed_dataset_definition
 from itertools import islice
 from functools import reduce
+import shlex, time, uuid
 import pickle
 from glob import glob
 import psutil, gc
@@ -32,6 +33,35 @@ def load_filtered(f, variables=None, exclude_datasets=None):
     if exclude_datasets:
         remove_datasets_from_output(out, exclude_datasets)
     return out
+
+class MergeMemoryExceeded(Exception):
+    '''The merged result did not fit in the allowed memory. It was written in parts to the
+    files `fragments`, which together hold every input once and are not postprocessed.'''
+    def __init__(self, fragments):
+        self.fragments = fragments
+        super().__init__(f"The merged output does not fit in the allowed memory: it was written in parts to {fragments}")
+
+def print_how_to_finish(fragments, outputfile, configurator=None, base_file=None, variables=None, force=False, save_skim=False):
+    '''Tell the user that the merge is not finished, and how to finish it from the fragments.'''
+    print(f"[red][b]The merge is NOT finished: {outputfile} was not written.[/b] The merged output does not fit in the "
+          f"allowed memory, so it was written in {len(fragments)} part(s) to {os.path.dirname(fragments[0])}[/]")
+    if save_skim:
+        # Merging by file list does not write skimmed_dataset_definition.json
+        print("[yellow]These are skim outputs: run the same merge-outputs -jc command again on a machine with more memory "
+              "(or with a higher -m), so that the skimmed dataset definition is written too.[/]")
+        return
+    command = ["merge-outputs"] + ([base_file] if base_file else []) + fragments + ["-o", outputfile]
+    if base_file:
+        command.append("--replace")
+    if configurator:
+        command += ["-cfg", configurator]
+    if variables:
+        command += ["--variables", ",".join(variables)]
+    if force:
+        command.append("-f")
+    print("[yellow]To finish it, run this on a machine with more memory (or here with a higher -m):[/]")
+    # not with rich, which would wrap the command and read [...] in it as markup
+    sys.stdout.write(shlex.join(command) + "\n")
 
 def merge_group_reduction(output_files, N_reduction=5, cachedir="merge_cache", max_mem_gb=8, verbose=False, variables=None,
                           exclude_datasets=None, type_checker=None):
@@ -68,8 +98,9 @@ def merge_group_reduction(output_files, N_reduction=5, cachedir="merge_cache", m
                 del batch_acc
                 progress.update(task1, advance=batchlen)
                 if mem_usage > max_mem_gb * mem_threshold:
-                    # return the result so-far, and remaining iterator
-                    return result, iterable
+                    # return the result so-far, and the files still to merge (None after the last batch)
+                    remaining = list(iterable)
+                    return result, iter(remaining) if remaining else None
 
             gc.collect()
             return result, None
@@ -77,6 +108,10 @@ def merge_group_reduction(output_files, N_reduction=5, cachedir="merge_cache", m
         # Convert to iterator once at the beginning
         itr = iter(list(output_files))
         counter = 0
+        fragments = []
+        # Each merge writes to a directory of its own: the fragments of an earlier attempt are not
+        # mixed with the new ones, and not deleted, since they can be the inputs of this merge.
+        fragments_dir = os.path.join(os.path.abspath(cachedir), f"{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}")
         while itr:
             result, itr = reduce_in_groups(itr, N_reduction)
             if counter==0 and itr is None:
@@ -84,10 +119,11 @@ def merge_group_reduction(output_files, N_reduction=5, cachedir="merge_cache", m
                 return result
             else:
                 # We are here because memory usage of "result" exceeded max_memory. Cache it on disk and start again.
-                os.makedirs(cachedir, exist_ok=True)
-                interm_output = f"{cachedir}/merge_{counter}.coffea"
+                os.makedirs(fragments_dir, exist_ok=True)
+                interm_output = f"{fragments_dir}/merge_{counter}.coffea"
                 print(f"[green]Dumping intermediate result to {interm_output} since memory utilization of merged object exceeded {mem_threshold*100:.0f}% of {max_mem_gb:.1f} GB.[/]")
                 save(result, interm_output)
+                fragments.append(interm_output)
                 if verbose: 
                     print(f"Intermediate output size on disk: {os.path.getsize(interm_output)/1024**3:.3f} GB")
                 print()
@@ -95,9 +131,7 @@ def merge_group_reduction(output_files, N_reduction=5, cachedir="merge_cache", m
                 gc.collect()
                 counter += 1
 
-    new_output_files = glob(f"{cachedir}/*.coffea")
-    print(f"[green][b]Since outputs were too large to fit in memory, I created {len(new_output_files)} fragmented output files.[/] These may be moved to and merged on a high-memory machine.[/]")
-    exit()
+    raise MergeMemoryExceeded(fragments)
 
 def process_failed(mark_failed, statusfile, job_dir, job_name, message="missing"):
     if mark_failed and statusfile:
@@ -194,9 +228,13 @@ def merge_outputs(inputfiles, outputfile, jobs_config=None, force=False, replace
             print(f"[blue]--replace: '{base_file}' is the base; {len(incoming_files)} "
                   f"incoming file(s) will replace overlapping datasets.[/]")
             type_checker = TypeChecker()
-            incoming_out = merge_group_reduction(incoming_files, N_reduction=N_reduction, cachedir=cache_dir,
-                                                 max_mem_gb=max_mem_gb, verbose=verbose, variables=variables,
-                                                 type_checker=type_checker)
+            try:
+                incoming_out = merge_group_reduction(incoming_files, N_reduction=N_reduction, cachedir=cache_dir,
+                                                     max_mem_gb=max_mem_gb, verbose=verbose, variables=variables,
+                                                     type_checker=type_checker)
+            except MergeMemoryExceeded as exc:
+                print_how_to_finish(exc.fragments, outputfile, configurator, base_file=base_file, variables=variables, force=force)
+                exit(1)
             datasets_to_replace = get_datasets_in_output(incoming_out)
             base_out = filter_variables(load(base_file), variables)
             type_checker.check_or_raise(base_out, base_file)
@@ -210,8 +248,12 @@ def merge_outputs(inputfiles, outputfile, jobs_config=None, force=False, replace
             total_out = accumulate([base_out, incoming_out])
             del base_out, incoming_out
         else:
-            total_out =  merge_group_reduction(inputfiles, N_reduction=N_reduction, cachedir=cache_dir,
-                                               max_mem_gb=max_mem_gb, verbose=verbose, variables=variables)
+            try:
+                total_out =  merge_group_reduction(inputfiles, N_reduction=N_reduction, cachedir=cache_dir,
+                                                   max_mem_gb=max_mem_gb, verbose=verbose, variables=variables)
+            except MergeMemoryExceeded as exc:
+                print_how_to_finish(exc.fragments, outputfile, configurator, variables=variables, force=force)
+                exit(1)
 
         # Explicit-file merges are NOT postprocessed by default: their inputs are
         # assumed to be already-postprocessed outputs (e.g. per-dataset merged
@@ -334,6 +376,7 @@ def merge_outputs(inputfiles, outputfile, jobs_config=None, force=False, replace
             output_file_bunches = [output_files]
             suffs = [None]
 
+        unfinished = []
         for this_output_files,suff in zip(output_file_bunches,suffs):
             # Output file will be renamed with suffix if this is category-split
             thisoutputfile = outputfile
@@ -356,8 +399,15 @@ def merge_outputs(inputfiles, outputfile, jobs_config=None, force=False, replace
                 cache_dir = os.path.join(os.path.abspath(job_config['output_dir']), "merge_cache")
             if suff:
                 cache_dir += f"_{suff}"
-            total_output = merge_group_reduction(this_output_files, N_reduction=N_reduction, cachedir=cache_dir, max_mem_gb=max_mem_gb, verbose=verbose, variables=variables,
-                                                 exclude_datasets=exclude_datasets)
+            try:
+                total_output = merge_group_reduction(this_output_files, N_reduction=N_reduction, cachedir=cache_dir, max_mem_gb=max_mem_gb, verbose=verbose, variables=variables,
+                                                     exclude_datasets=exclude_datasets)
+            except MergeMemoryExceeded as exc:
+                print_how_to_finish(exc.fragments, thisoutputfile, cloudpickle_config, variables=variables, force=force,
+                                    save_skim=bool(configurator.save_skimmed_files))
+                # The other categories may still fit
+                unfinished.append(thisoutputfile)
+                continue
             
             # Since it was jobs, there was no postprocessing
             # we do it now after merging all the output
@@ -377,6 +427,10 @@ def merge_outputs(inputfiles, outputfile, jobs_config=None, force=False, replace
 
             del total_output
 
+        if unfinished:
+            print(f"[red]{len(unfinished)} of {len(output_file_bunches)} merged output(s) were not written because of the "
+                  f"memory limit: {unfinished}. See above how to finish them.[/]")
+            exit(1)
         print(f"[green]Done![/]")
         print(f"Now make plots with [yellow]make-plots -inp {job_config['output_dir']}[/]")
 

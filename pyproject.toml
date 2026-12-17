@@ -91,3 +91,6 @@ merge-columns="pocket_coffea.scripts.merge_columns:main"
 # per-file-ignores = {
 #     "tests/*": ["T"],
 #     "noxfile.py": ["T"]}
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

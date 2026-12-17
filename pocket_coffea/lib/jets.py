@@ -1235,8 +1235,10 @@ def msoftdrop_correction(
     The corrected softdrop mass is computed as the invariant mass of the two corrected subjets.
     Only the JES correction and variations are applied, while the JER correction is not applied to the subjets."""
 
-    assert jet_coll_name in ["FatJet"], f"{jet_coll_name} collection cannot be calibrated. The softdrop mass correction can be applied only on large-radius jets."
-    assert subjet_type in ["AK4PFchs", "AK4PFPuppi"], f"{subjet_type} subjet type cannot be calibrated. The subjets can be calibrated only using corrections of type AK4PFchs or AK4PFPuppi."
+    if jet_coll_name not in ["FatJet"]:
+        raise ValueError(f"{jet_coll_name} collection cannot be calibrated. The softdrop mass correction can be applied only on large-radius jets.")
+    if subjet_type not in ["AK4PFchs", "AK4PFPuppi"]:
+        raise ValueError(f"{subjet_type} subjet type cannot be calibrated. The subjets can be calibrated only using corrections of type AK4PFchs or AK4PFPuppi.")
     isMC = chunk_metadata["isMC"]
     year = chunk_metadata["year"]
     era = chunk_metadata["era"]

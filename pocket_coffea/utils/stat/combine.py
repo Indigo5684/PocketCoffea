@@ -442,11 +442,15 @@ class Datacard:
             processes = self.data_processes
         else:
             processes = self.mc_processes
-        assert (
-            (not is_data) & all(not process.is_data for process in processes.values())
-        ) or (
-            is_data & all(process.is_data for process in processes.values())
-        ), "All processes must be either data or MC"
+        if not (
+            ((not is_data) & all(not process.is_data for process in processes.values()))
+            or (is_data & all(process.is_data for process in processes.values()))
+        ):
+            raise ValueError(
+                "All processes must be either data or MC: the "
+                f"{'data' if is_data else 'MC'} processes contain "
+                f"{[name for name, process in processes.items() if process.is_data != is_data]}"
+            )
 
         # Extract variable axis from the first dataset
         sample = list(processes.values())[0].samples[0]
@@ -488,7 +492,8 @@ class Datacard:
             for sample in process.samples:
                 years = process.years
                 for year in years:
-                    assert year is not None, "Processes should have a year"
+                    if year is None:
+                        raise ValueError(f"Processes should have a year: process {process.name} has None in its years")
                     for dataset in self.get_datasets_by_sample(sample, year):
                         if self.is_empty_dataset(dataset):
                             continue
@@ -1037,9 +1042,8 @@ def combine_datacards(
     :param channel_masks: Whether to add --channel-masks option to text2workspace.py.
     :type channel_masks: bool
     """
-    assert path.endswith(
-        ".sh"
-    ), "Output file must be a bash script and have .sh extension"
+    if not path.endswith(".sh"):
+        raise ValueError(f"Output file must be a bash script and have .sh extension, got {path!r}")
     os.makedirs(directory, exist_ok=True)
     output_file = os.path.join(directory, path)
 

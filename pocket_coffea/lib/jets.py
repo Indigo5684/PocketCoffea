@@ -1,5 +1,6 @@
 import functools
 import gzip
+import json
 import cloudpickle
 import awkward as ak
 import numpy as np
@@ -7,7 +8,6 @@ import correctionlib
 from omegaconf import OmegaConf
 from pocket_coffea.lib.correction_cache import load_correction_set
 from coffea.jetmet_tools import  CorrectedMETFactory
-from correctionlib.schemav2 import Correction, CorrectionSet
 from ..utils.record_fields import with_fields
 from ..utils.utils import get_nano_version, replace_at_indices
 
@@ -763,7 +763,7 @@ JERSMEAR_SCHEMA = {
     "data": {
         "nodetype": "binning",
         "input": "GenPt",
-        "edges": [-1, 0, 1],
+        "edges": [-1.0, 0.0, 1.0],  # floats: the C++ parser rejects int edges
         "flow": "clamp",
         "content": [
             # stochastic
@@ -801,22 +801,17 @@ JERSMEAR_SCHEMA = {
 @functools.lru_cache(maxsize=None)
 def get_jer_correction_set(jer_json, jer_tags):
     # learned from: https://github.com/cms-nanoAOD/correctionlib/issues/130
-    # Cached per process by (jer_json, jer_tags): the JSON is parsed and the JERSmear
-    # evaluator built once. jer_tags is a tuple (hashable). The parsed schema is filtered
-    # in place, but that happens on this local object; the returned evaluator is read-only,
-    # so caching it does not share the mutated schema with any other consumer.
-    with gzip.open(jer_json) as fin:
-        cset = CorrectionSet.parse_raw(fin.read())
-    cset.corrections = [
-        c
-        for c in cset.corrections
-        if c.name
-        in jer_tags
-    ]
-    cset.compound_corrections = []
-    cset.corrections.append(Correction.parse_obj(JERSMEAR_SCHEMA))
-    ceval = cset.to_evaluator()
-    return ceval
+    # Keep only the JER corrections in jer_tags, add the JERSmear correction and build
+    # the evaluator. The file is read as plain JSON and the evaluator built by
+    # correctionlib's C++ parser: validating the whole file with the pydantic schema
+    # first took about 0.9 s per file for no gain (PERF-005).
+    # Cached per process by (jer_json, jer_tags); jer_tags is a tuple (hashable).
+    with gzip.open(jer_json, "rt") as fin:
+        cset = json.load(fin)
+    cset["corrections"] = [c for c in cset["corrections"] if c["name"] in jer_tags]
+    cset["corrections"].append(JERSMEAR_SCHEMA)
+    cset["compound_corrections"] = []
+    return correctionlib.CorrectionSet.from_string(json.dumps(cset))
 
 def get_jersmear(_eval_dict, _ceval, _jer_sf_tag, _syst="nom"):
     _eval_dict.update({"systematic": _syst})

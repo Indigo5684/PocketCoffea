@@ -8,6 +8,7 @@ from coffea.util import load
 import subprocess
 import json
 import click
+from pocket_coffea.utils.metadata import to_bool
 
 
 
@@ -429,7 +430,7 @@ def hadd_skimmed_files(files_list,  outputdir, filter_samples,
         metadata["size"] = str(int(skim_efficiency * int(df["datasets_metadata"]["by_dataset"][s]["size"]))) # Compute the (approximate) size of the skimmed dataset
         metadata["nevents"] = str(sum(df["nskimmed_events"][s]))
         metadata["skim_efficiency"] = str(skim_efficiency)
-        if metadata["isMC"] in ["True", "true", True]:
+        if to_bool(metadata["isMC"]):
             metadata["skim_rescale_genweights"] = str(df["sum_genweights"][s] / df["sum_genweights_skimmed"][s]) # Compute the rescale factor for the genweights as the inverse of the skim genweighed efficiency
             # Carry the authoritative pre-skim totals into the hadd dataset metadata as
             # well — so a hadded skim is also self-recovering w.r.t. zero-event input

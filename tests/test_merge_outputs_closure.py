@@ -23,7 +23,7 @@ from pocket_coffea.lib.hist_manager import Axis, HistConf
 from pocket_coffea.lib.weights.common import common_weights
 from pocket_coffea.parameters import defaults
 from pocket_coffea.parameters.cuts import passthrough
-from pocket_coffea.scripts.merge_outputs import merge_outputs
+from pocket_coffea.scripts.merge_outputs import MergeError, merge_outputs
 from pocket_coffea.scripts.split_output import split_output
 from pocket_coffea.utils.configurator import Configurator
 from pocket_coffea.workflows.base import BaseProcessorABC
@@ -179,9 +179,8 @@ def test_jobs_config_merge_with_a_missing_output(jobs, tmp_path):
     job_dir, output_dir = write_jobs_config(jobs, tmp_path, jobs["outputs"] + [missing])
     merged_file = os.path.join(output_dir, "output_merged.coffea")
 
-    with pytest.raises(SystemExit) as exc:
+    with pytest.raises(MergeError, match="1 jobs are incomplete"):
         merge_outputs([], None, jobs_config=job_dir, max_mem_gb=1000)
-    assert exc.value.code == 1
     assert not os.path.exists(merged_file)
 
     # --skip-check merges the outputs that exist; here they cover every file.
@@ -217,15 +216,14 @@ def test_jobs_config_merge_of_split_jobs_gives_one_run(jobs, tmp_path):
 def test_jobs_config_merge_of_split_jobs_with_a_missing_job(jobs, tmp_path):
     outputs = split_job_outputs(jobs, tmp_path) + [str(tmp_path / "output_job_9.coffea")]
     job_dir, output_dir = write_jobs_config(jobs, tmp_path, outputs, split_by_category=True)
-    with pytest.raises(SystemExit) as exc:
+    with pytest.raises(MergeError, match="1 jobs are incomplete"):
         merge_outputs([], None, jobs_config=job_dir, max_mem_gb=1000)
-    assert exc.value.code == 1
     assert os.listdir(output_dir) == []
 
 
 def test_jobs_config_exclude_samples_drops_their_jobs(jobs, tmp_path):
     job_dir, _ = write_jobs_config(jobs, tmp_path, jobs["outputs"])
-    with pytest.raises(SystemExit):  # every job holds TT: nothing left to merge
+    with pytest.raises(MergeError, match="No jobs left"):  # every job holds TT: nothing left to merge
         merge_outputs([], None, jobs_config=job_dir, max_mem_gb=1000, exclude_samples=["TT"])
 
 

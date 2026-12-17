@@ -133,7 +133,8 @@ def try_and_log_error(error_file, exit_on_error=False):
     error_file : str
         Path to the error log file. The parent directory will be created if missing.
     exit_on_error : bool, optional
-        If True, prints the full traceback and exits the program when an error occurs.
+        If True, the error is raised again after it is logged: it ends the program with its
+        traceback and exit status 1, unless the caller catches it.
         If False, logs the error and continues execution. Default is False.
     """
 
@@ -154,14 +155,13 @@ def try_and_log_error(error_file, exit_on_error=False):
                 else:
                     logging.error(f"Error occurred, traceback saved to: {os.path.abspath(error_file)}")
                 
-                # Exit after logging the error traceback if specified
+                # Let the error end the program after logging it, if specified
                 if exit_on_error:
                     if hasattr(func, '__name__'):
                         logging.error(f"\nFatal error in '{func.__name__}':")
                     else:
                         logging.error(f"\nFatal error:")
-                    print(error_trace)
-                    sys.exit(1)
+                    raise
                 return None  # prevent the exception from halting the main script if not exiting
         return wrapper
     return decorator

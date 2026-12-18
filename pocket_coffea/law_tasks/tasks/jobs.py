@@ -8,6 +8,7 @@ law then submits, polls, resubmits failed jobs (``--retries``) and shows their s
 
 import contextlib
 import os
+import shutil
 import tempfile
 from pathlib import Path
 
@@ -54,6 +55,14 @@ class PrepareJobs(BaseTask):
     are never mixed with this one's; ``jobs.json`` names the current one."""
 
     executor = executor_parameter()
+    max_jobs = luigi.IntParameter(
+        default=job_utils.MAX_JOBS,
+        significant=False,
+        description=(
+            "Refuse to prepare more jobs than this (a mistaken split can fill the store and "
+            f"the queue). Default: {job_utils.MAX_JOBS}"
+        ),
+    )
 
     def requires(self):
         return CreateDatasets.req(self)
@@ -110,7 +119,18 @@ class PrepareJobs(BaseTask):
 
         factory = PrepareOnlyExecutorFactory(run_options, outputdir=str(output_dir))
         jobs = factory.prepare(config, config.filesets, str(output_dir))
+        if len(jobs) > self.max_jobs:
+            shutil.rmtree(base)
+            raise ValueError(
+                f"{len(jobs)} jobs, more than --max-jobs {self.max_jobs}: check the splitting "
+                "(max-events-per-job, scaleout), or raise --max-jobs."
+            )
         _, site = extract_executor_and_site(self.executor)
+        warning = job_utils.extra_cores_warning(
+            site, run_options.get("mem-per-worker"), run_options["cores-per-worker"]
+        )
+        if warning:
+            logger.warning(warning)
         resources = {
             "site": site,
             "cores": run_options["cores-per-worker"],

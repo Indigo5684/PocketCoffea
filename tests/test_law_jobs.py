@@ -249,3 +249,31 @@ def test_one_law_run_prepares_and_runs_the_jobs(store, monkeypatch):
     assert sorted(ran) == [0, 1, 2]
     assert task.complete()
     assert not (store / "v1" / "PrepareJobs" / job_utils.LOCK_NAME).exists()
+
+
+def test_too_many_jobs_are_refused(store):
+    with pytest.raises(ValueError, match="3 jobs, more than --max-jobs 2"):
+        prepare(max_jobs=2)
+    directory = store / "v1" / "PrepareJobs"
+    assert not (directory / "jobs.json").exists()
+    assert list((directory / "preparations").iterdir()) == []
+    _, record = prepare(max_jobs=3)
+    assert len(record["jobs"]) == 3
+
+
+@pytest.mark.parametrize("memory, cores, cores_given", [
+    ("3GB", 1, 1), ("3000MB", 1, 1), ("4GB", 1, 2), ("8GB", 2, 3), ("6000", 2, 2), ("10GB", 4, 4)])
+def test_extra_cores_warning_at_lxplus(memory, cores, cores_given):
+    warning = job_utils.extra_cores_warning("lxplus", memory, cores)
+    if cores_given == cores:
+        assert warning is None
+    else:
+        assert f"as {cores_given} cores" in warning
+    assert job_utils.extra_cores_warning("rubin", memory, cores) is None
+
+
+def test_size_in_mb():
+    assert [job_utils.size_in_mb(v) for v in ("2GB", "2 GB", "1536", 2048, "512KB", None)] == [
+        2048, 2048, 1536, 2048, 1, None]
+    with pytest.raises(ValueError):
+        job_utils.size_in_mb("lots")

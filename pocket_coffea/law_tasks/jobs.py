@@ -6,7 +6,9 @@ import contextlib
 import datetime
 import glob
 import json
+import math
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -21,6 +23,12 @@ LOCK_NAME = "jobs.lock"
 MIN_OUTPUT_BYTES = 10
 # periodic_hold_subcode of a job held for running past its wall-time limit
 WALL_TIME_HOLD_SUBCODE = 4242
+# PrepareJobs refuses more jobs than this unless --max-jobs is raised
+MAX_JOBS = 10_000
+# Memory that a site gives with each core: a job asking more is given (and charged)
+# more cores than it requested. At lxplus the schedd sets RequestCpus to
+# ceil(RequestMemory / 3072 MB) (measured, November 2026): the default 3GB is one core
+MEMORY_PER_CORE_MB = {"lxplus": 3072}
 
 
 def new_preparation_id():
@@ -32,6 +40,36 @@ def new_preparation_id():
 
 def _now():
     return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+
+
+def size_in_mb(value):
+    """A submit-file memory size ("3GB", "2000MB", "1536", 2048) in MB, as condor_submit
+    reads it: 1024-based, a bare number in MB. None for None."""
+    if value is None:
+        return None
+    match = re.fullmatch(r"\s*([0-9.]+)\s*([KMGT]?)B?\s*", str(value), re.IGNORECASE)
+    if not match:
+        raise ValueError(f"Not a memory size: {value!r}")
+    powers = {"k": -1, "": 0, "m": 0, "g": 1, "t": 2}
+    return math.ceil(float(match.group(1)) * 1024 ** powers[match.group(2).lower()])
+
+
+def extra_cores_warning(site, memory, cores):
+    """Why jobs asking ``memory`` and ``cores`` at ``site`` would be given more cores than
+    they ask for (MEMORY_PER_CORE_MB), else None."""
+    per_core = MEMORY_PER_CORE_MB.get(site)
+    memory_mb = size_in_mb(memory)
+    if not per_core or memory_mb is None:
+        return None
+    billed = -(-memory_mb // per_core)
+    if billed <= int(cores or 1):
+        return None
+    return (
+        f"The jobs ask for {memory} and {cores} core(s), which {site} gives (and counts "
+        f"against your share) as {billed} cores, at about {per_core} MB a core. Ask for "
+        f"less memory (mem-per-worker), at most {per_core * int(cores or 1)} MB, if the "
+        "jobs do not need it."
+    )
 
 
 @contextlib.contextmanager

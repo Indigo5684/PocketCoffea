@@ -13,6 +13,7 @@ import re
 import shutil
 import socket
 import subprocess
+import tempfile
 
 # Written by PrepareJobs in its output directory while it prepares the jobs, and held by
 # RunJobs while it submits and polls them: two law runs never prepare one directory at
@@ -374,3 +375,115 @@ def reusable_datasets(preparations_dir, keys, exclude=()):
                     "outputs": [job["output_file"] for job in jobs],
                 }
     return found
+
+
+# The most a directory sent to the jobs (make_bundle) may hold: a config directory with
+# outputs in it would otherwise be sent to every job
+MAX_BUNDLE_BYTES = 200 * 1024**2
+# Set by the bootstrap on a worker that got the jobs' files by transfer: where they are
+TRANSFERRED_JOBS_ENV = "POCKET_COFFEA_LAW_JOBS"
+
+
+def bundle_files(directory):
+    """The files of ``directory`` to send to the jobs, relative and sorted: the files git
+    tracks, as they are now, when it is in a git checkout; else every file but hidden
+    ones and __pycache__."""
+    directory = os.path.abspath(directory)
+    try:
+        listed = subprocess.run(
+            ["git", "-C", directory, "ls-files", "-z", "--cached", "."],
+            capture_output=True, text=True, check=True,
+        ).stdout
+        names = [name for name in listed.split("\0") if name]
+    except (OSError, subprocess.CalledProcessError):
+        names = None
+    if not names:
+        names = []
+        for root, dirs, files in os.walk(directory):
+            dirs[:] = [d for d in dirs if not d.startswith(".") and d != "__pycache__"]
+            names += [
+                os.path.relpath(os.path.join(root, f), directory)
+                for f in files if not f.startswith(".") and not f.endswith(".pyc")
+            ]
+    return sorted(n for n in set(names) if os.path.isfile(os.path.join(directory, n)))
+
+
+def make_bundle(directory, store_dir, max_bytes=MAX_BUNDLE_BYTES):
+    """A tarball of the files of ``directory`` (bundle_files), under the directory's name,
+    in ``store_dir``, named by a checksum of their names and contents: the same files
+    give the same bundle, made once. Readable by the user alone.
+
+    :raises ValueError: when the files take more than ``max_bytes``
+    :return: the bundle's path
+    """
+    import tarfile
+
+    directory = os.path.abspath(directory)
+    names = bundle_files(directory)
+    size = sum(os.path.getsize(os.path.join(directory, n)) for n in names)
+    if size > max_bytes:
+        raise ValueError(
+            f"{directory} holds {size / 1024**2:.0f} MB to send to every job, more than "
+            f"{max_bytes / 1024**2:.0f} MB: keep outputs out of it, or track only the code with git."
+        )
+    digest = hashlib.sha256()
+    for name in names:
+        digest.update(name.encode() + b"\0")
+        with open(os.path.join(directory, name), "rb") as f:
+            digest.update(f.read())
+    base = os.path.basename(directory)
+    target = os.path.join(store_dir, f"{base}.{digest.hexdigest()[:16]}.tgz")
+    if os.path.exists(target):
+        return target
+    os.makedirs(store_dir, exist_ok=True)
+    handle, partial = tempfile.mkstemp(dir=store_dir, prefix=f".{base}.", suffix=".tmp")
+    try:
+        with os.fdopen(handle, "wb") as out, tarfile.open(fileobj=out, mode="w:gz") as tar:
+            for name in names:
+                tar.add(os.path.join(directory, name), arcname=os.path.join(base, name), recursive=False)
+        os.replace(partial, target)
+    except BaseException:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(partial)
+        raise
+    return target
+
+
+def make_jobs_bundle(record, record_path, destination):
+    """A tarball of what the jobs of a preparation read (their input files but the grid
+    proxy, which HTCondor sends, and the jobs record), under jobs/, at ``destination``;
+    made once."""
+    import tarfile
+
+    if os.path.exists(destination):
+        return destination
+    proxy = record["resources"].get("proxy")
+    paths = {record_path: "jobs/jobs.json"}
+    for job in record["jobs"]:
+        for path in job["input_files"]:
+            if path != proxy:
+                paths[path] = f"jobs/{os.path.basename(path)}"
+    os.makedirs(os.path.dirname(destination), exist_ok=True)
+    partial = f"{destination}.{os.getpid()}.tmp"
+    with tarfile.open(partial, "w:gz") as tar:
+        for path, name in sorted(paths.items(), key=lambda item: item[1]):
+            tar.add(path, arcname=name, recursive=False)
+    os.chmod(partial, 0o600)
+    os.replace(partial, destination)
+    return destination
+
+
+def localize_job_script(text, jobs_dir, output_dir, eos_prefix, local_jobs_dir, local_output_dir, proxy=None):
+    """The job script of a prepared job made to run where the store is not seen: its jobs
+    directory (flag files) and its output directory (also as an EOS URL with
+    ``eos_prefix``) become local directories, and the grid proxy the one HTCondor gave the
+    job (``proxy``)."""
+    replacements = []
+    if eos_prefix and output_dir.startswith("/eos/"):
+        replacements.append((eos_prefix + output_dir, local_output_dir))
+    replacements += [(output_dir, local_output_dir), (jobs_dir, local_jobs_dir)]
+    for old, new in replacements:
+        text = text.replace(old, new)
+    if proxy:
+        text = re.sub(r"export X509_USER_PROXY=\S+", f"export X509_USER_PROXY={proxy}", text)
+    return text

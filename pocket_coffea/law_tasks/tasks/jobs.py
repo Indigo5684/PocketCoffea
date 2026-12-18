@@ -7,6 +7,7 @@ law then submits, polls, resubmits failed jobs (``--retries``) and shows their s
 ($ANALYSIS_STORE) at the same path as the submitting node (AFS or EOS at CERN)."""
 
 import contextlib
+import json
 import os
 import shutil
 import tempfile
@@ -160,6 +161,7 @@ class PrepareJobs(BaseTask):
             "image": run_options.get("worker-image"),
             "accounting_group": run_options.get("accounting-group"),
             "proxy": getattr(factory, "x509_path", None),
+            "eos_prefix": run_options.get("eos-prefix"),
         }
         # a copy stays with the preparation, for later ones to find what it processed
         job_utils.write_jobs_record(str(base / JOBS_RECORD), preparation, jobs, resources, keys, reused)
@@ -190,6 +192,24 @@ class RunJobs(BaseTask, law.htcondor.HTCondorWorkflow, law.LocalWorkflow):
         ),
     )
 
+    transfer_files = luigi.BoolParameter(
+        default=False,
+        significant=False,
+        description=(
+            "The workers do not see the store (as at the LPC): send PocketCoffea, the config's "
+            "directory (--bundle-dirs) and the jobs' files with each job, and bring its output "
+            "back by HTCondor file transfer. Default: False"
+        ),
+    )
+    bundle_dirs = law.CSVParameter(
+        default=(),
+        significant=False,
+        description=(
+            "With --transfer-files: directories to send to the jobs and put on their PYTHONPATH; "
+            "default: the config file's directory. PocketCoffea is always sent"
+        ),
+    )
+
     # Select the branches again once the jobs are prepared within this law run
     reset_branch_map_before_run = True
 
@@ -207,11 +227,20 @@ class RunJobs(BaseTask, law.htcondor.HTCondorWorkflow, law.LocalWorkflow):
         # dataset definitions in its own working directory
         return [] if self.preparation else self.prepare_jobs_task()
 
+    def transferred_dir(self):
+        """On a worker that got the jobs' files by transfer, where they are; else None."""
+        return os.environ.get(job_utils.TRANSFERRED_JOBS_ENV) or None
+
     def jobs_record(self):
+        if self.transferred_dir():
+            with open(os.path.join(self.transferred_dir(), JOBS_RECORD)) as f:
+                return json.load(f)
         return self.prepare_jobs_task().output()["jobs"].load(formatter="json")
 
     @law.dynamic_workflow_condition
     def workflow_condition(self):
+        if self.transferred_dir():  # a worker that does not see the store
+            return os.path.exists(os.path.join(self.transferred_dir(), JOBS_RECORD))
         return self.prepare_jobs_task().complete()
 
     @workflow_condition.create_branch_map
@@ -220,6 +249,9 @@ class RunJobs(BaseTask, law.htcondor.HTCondorWorkflow, law.LocalWorkflow):
 
     @workflow_condition.output
     def output(self):
+        if self.transferred_dir():  # HTCondor brings it back from the job's directory
+            name = os.path.basename(self.branch_data["output_file"])
+            return law.LocalFileTarget(os.path.join(os.environ["LAW_JOB_INIT_DIR"], name))
         return law.LocalFileTarget(self.branch_data["output_file"])
 
     def run(self):
@@ -243,6 +275,8 @@ class RunJobs(BaseTask, law.htcondor.HTCondorWorkflow, law.LocalWorkflow):
         job = self.branch_data
         output = self.output()
         output.remove()
+        if self.transferred_dir():
+            job = self.localized_job(job, output)
         job_utils.remove_flag_files(os.path.dirname(job["script"]), job["index"])
         with tempfile.TemporaryDirectory(dir=os.environ.get("LAW_JOB_TMP")) as scratch:
             job_utils.run_prepared_job(job, scratch)
@@ -253,6 +287,33 @@ class RunJobs(BaseTask, law.htcondor.HTCondorWorkflow, law.LocalWorkflow):
                 + (" (the job script marked it failed)" if os.path.exists(failed) else "")
                 + ": see its log above."
             )
+
+    def localized_job(self, job, output):
+        """The job as it runs where the store is not seen: its files from the transferred
+        copy, its script rewritten to keep its flag files there and to write its output
+        beside the job (``output``), where HTCondor takes it back from."""
+        local = self.transferred_dir()
+        resources = self.jobs_record()["resources"]
+        with open(os.path.join(local, os.path.basename(job["script"]))) as f:
+            text = f.read()
+        text = job_utils.localize_job_script(
+            text,
+            jobs_dir=os.path.dirname(job["script"]),
+            output_dir=os.path.dirname(job["output_file"]),
+            eos_prefix=resources.get("eos_prefix"),
+            local_jobs_dir=local,
+            local_output_dir=os.path.dirname(output.path),
+            proxy=os.environ.get("X509_USER_PROXY"),
+        )
+        script = os.path.join(local, f"local_{os.path.basename(job['script'])}")
+        with open(script, "w") as f:
+            f.write(text)
+        inputs = [os.path.join(local, os.path.basename(p)) for p in job["input_files"]]
+        return {
+            **job,
+            "script": script,
+            "input_files": [p for p in inputs if os.path.exists(p)] + [script],
+        }
 
     # HTCondor
     def htcondor_output_directory(self):
@@ -298,7 +359,11 @@ class RunJobs(BaseTask, law.htcondor.HTCondorWorkflow, law.LocalWorkflow):
             analysis_store=os.environ["ANALYSIS_STORE"],
             law_config_file=os.environ.get("LAW_CONFIG_FILE", ""),
             pythonpath=":".join(dict.fromkeys(pythonpath)),
+            pc_bundles="",
+            pc_bundle_dirs="",
         )
+        if self.transfer_files:
+            self.transfer_job_files(config, job_num, branches)
         # The jobs' own output and HTCondor's event log, relative to law's directory (the
         # submission's initialdir): without them a job that fails before its task runs
         # leaves nothing to read
@@ -328,3 +393,50 @@ class RunJobs(BaseTask, law.htcondor.HTCondorWorkflow, law.LocalWorkflow):
         config.custom_content += lines
         return config
 
+
+    def bundles(self):
+        """The bundles of code sent to the jobs (job_utils.make_bundle): PocketCoffea, and the
+        config file's directory or --bundle-dirs. Made once for the same files."""
+        store = os.path.join(self.prepare_jobs_task().law_directory(), "bundles")
+        directories = [os.path.dirname(os.path.abspath(pocket_coffea.__file__))]
+        directories += list(self.bundle_dirs) or [os.path.dirname(os.path.abspath(self.cfg))]
+        return [job_utils.make_bundle(d, store) for d in directories]
+
+    def transfer_job_files(self, config, job_num, branches):
+        """With --transfer-files: the bundles of code and the jobs' files go with each job by
+        HTCondor file transfer, and its output comes back into the preparation's output
+        directory. In a grouped submission (one submit file for many jobs, law's default)
+        the output's name is given per job through the queue variable pc_branch."""
+        record = self.jobs_record()
+        law_dir = self.prepare_jobs_task().law_directory()
+        jobs_bundle = job_utils.make_jobs_bundle(
+            record,
+            self.prepare_jobs_task().output()["jobs"].path,
+            os.path.join(law_dir, "bundles", f"jobs-{record['preparation']}.tgz"),
+        )
+        bundles = self.bundles()
+        for i, path in enumerate([*bundles, jobs_bundle]):
+            config.input_files[f"pc_bundle_{i}"] = law.JobInputFile(path, copy=False)
+        config.render_variables["pc_bundles"] = " ".join(os.path.basename(p) for p in [*bundles, jobs_bundle])
+        # the directories' names: "<name>.<checksum>.tgz"
+        config.render_variables["pc_bundle_dirs"] = " ".join(
+            os.path.basename(p).rsplit(".", 2)[0] for p in bundles[1:]
+        )
+        # only the bundles: the paths of this node may not exist there, and must not be used
+        config.render_variables["pythonpath"] = ""
+        grouped = isinstance(job_num, (list, tuple))
+        jobs = branches if grouped else [branches]
+        if any(len(b) != 1 for b in jobs):
+            raise ValueError("With --transfer-files a job runs one branch: leave --tasks-per-job at 1.")
+        numbers = [b[0] for b in jobs]
+        outputs = {n: self.branch_map[n]["output_file"] for n in numbers}
+        directories = {os.path.dirname(path) for path in outputs.values()}
+        if len(directories) != 1:
+            raise ValueError(f"The jobs' outputs are in several directories: {sorted(directories)}")
+        macro = "$(pc_branch)" if grouped else str(numbers[0])
+        config.output_files[f"output_job_{macro}.coffea"] = os.path.join(directories.pop(), f"output_job_{macro}.coffea")
+        config.postfix_output_files = False
+        if grouped:
+            config.grouped_queue_arguments = {"pc_branch": [str(n) for n in numbers]}
+        if config.custom_log_file:  # law's own log (--transfer-logs) keeps one name per job
+            config.custom_log_file = "stdall$(law_job_postfix).txt" if grouped else f"stdall_{numbers[0]}To{numbers[0] + 1}.txt"

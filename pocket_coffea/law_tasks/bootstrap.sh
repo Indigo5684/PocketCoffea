@@ -4,7 +4,29 @@
 
 pocket_coffea_law_bootstrap() {
     export ANALYSIS_STORE="{{analysis_store}}"
-    export PYTHONPATH="{{pythonpath}}${PYTHONPATH:+:${PYTHONPATH}}"
+    local submit_pythonpath="{{pythonpath}}"
+    if [ -n "${submit_pythonpath}" ]; then
+        export PYTHONPATH="${submit_pythonpath}${PYTHONPATH:+:${PYTHONPATH}}"
+    fi
+    # With --transfer-files the workers do not see the store: the code and the jobs' files
+    # come as bundles in the job's directory, unpacked here and put on the PYTHONPATH
+    local bundles="{{pc_bundles}}"
+    if [ -n "${bundles}" ]; then
+        local here="${LAW_JOB_INIT_DIR:-${PWD}}"
+        local unpacked="${here}/pc_bundles"
+        mkdir -p "${unpacked}" || return 1
+        local bundle
+        for bundle in ${bundles}; do
+            tar xzf "${here}/${bundle}" -C "${unpacked}" || return 1
+        done
+        local pythonpath="${unpacked}"
+        local dir
+        for dir in {{pc_bundle_dirs}}; do
+            pythonpath="${pythonpath}:${unpacked}/${dir}"
+        done
+        export PYTHONPATH="${pythonpath}${PYTHONPATH:+:${PYTHONPATH}}"
+        export POCKET_COFFEA_LAW_JOBS="${unpacked}/jobs"
+    fi
     local law_config_file="{{law_config_file}}"
     if [ -n "${law_config_file}" ]; then
         export LAW_CONFIG_FILE="${law_config_file}"

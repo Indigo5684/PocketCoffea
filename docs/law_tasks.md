@@ -20,7 +20,7 @@ class MyTask(law.Task):
 law checks wether the output of a tasks exists and runs the task and its dependencies if the output is missing.
 
 The following tasks are available in PocketCoffea (`pocket_coffea/law_tasks/tasks`):
-  - `CreateDatasets`: prepare datasets for processing
+  - `CreateDatasets`: prepare datasets for processing (see [Dataset lists](#dataset-lists))
   - `Runner`: run the analysis on the datasets
   - `PrepareJobs` and `RunJobs`: run the analysis as HTCondor jobs, one law branch per job (see [Batch jobs](#batch-jobs))
   - `Plotter`: create histogram plots from the processed datasets
@@ -151,6 +151,16 @@ If a task has already been executed and you want to rerun it you can use the `--
 ```bash
 law run Plotter --cfg config.py --remove-output 0,i,1
 ```
+
+## Dataset lists
+
+`CreateDatasets` queries each key of the datasets definition on its own and keeps the result in `<store>/<version>/CreateDatasets/resolved/<key>/`, with a record of what it was queried from and when. Then it writes the dataset json files from these parts. A later run queries only:
+- the keys not queried yet, so adding one dataset to the definition makes one query;
+- the keys whose definition, or the site options (`--allowlist-sites`, `--sort-replicas`, ...), changed;
+- the keys of datasets still being filled, once their list is older than `--refresh-days` (default 7). A key is still being filled when one of its DAS names contains `PromptReco`, unless its definition has `"final": true`; `"final": false` marks one that has no `PromptReco` in its name;
+- the keys named in `--resolve-again`: keys, samples, or `all` (e.g. after a replica moved). `--overwrite` queries every key again.
+
+Lists made before this cache existed have no record: the first run queries every key once.
 
 ## Batch jobs
 

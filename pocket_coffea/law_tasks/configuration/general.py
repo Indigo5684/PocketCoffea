@@ -80,6 +80,22 @@ class datasetconfig(luigi.Config):
         description="List of priorities to sort sites (requires sort-replicas: priority)",
         default=(),
     )
+    refresh_days = luigi.FloatParameter(
+        default=7.0,
+        significant=False,
+        description=(
+            "Query a dataset still being filled (PromptReco, or \"final\": false in its "
+            "definition) again once its file list is older than this many days. Default: 7"
+        ),
+    )
+    resolve_again = law.CSVParameter(
+        default=(),
+        significant=False,
+        description=(
+            "Query these again: keys of the datasets definition, samples, or 'all' "
+            "(e.g. after a replica moved)"
+        ),
+    )
 
 
 class runnerconfig(luigi.Config):

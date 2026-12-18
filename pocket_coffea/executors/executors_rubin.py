@@ -139,7 +139,6 @@ class ExecutorFactoryCondorUMD(ExecutorFactoryManualABC):
                      if not self.run_options.get("ignore-grid-certificate", False) else "")
         script = f"""#!/bin/bash
 {proxy_env}export XRD_RUNFORKHANDLER=1
-export MALLOC_TRIM_THRESHOLD_=0
 JOBDIR={abs_jobdir_path}
 
 rm -f $JOBDIR/job_$1.idle

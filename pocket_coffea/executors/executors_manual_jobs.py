@@ -165,6 +165,7 @@ def build_job_script(
     timeit=False,
     timeit_dir=None,
     timeit_copy_command=None,
+    column_command="",
 ):
     '''Build the per-job HTCondor wrapper (job.sh) as a string.
 
@@ -176,6 +177,9 @@ def build_job_script(
     In split-by-category mode the split runs inside the job-local ``output/`` scratch dir
     (never the shared final dir) and every step is exit-checked, so a split/copy failure
     marks the job ``.failed`` instead of silently reporting ``.done``.
+
+    ``column_command`` copies the per-chunk column files written in the job's scratch
+    directory; it runs before the job is marked done, and a failed copy fails the job.
     '''
     if split_by_category:
         splitcommands = f'''
@@ -340,6 +344,7 @@ done
 if [ $job_succeeded -eq 1 ]; then
     echo 'Job successful'
     {splitcommands}
+    {column_command}
     {timeitcommands}
     rm $JOBDIR/job_$JOBID.running
     touch $JOBDIR/job_$JOBID.done
@@ -551,6 +556,7 @@ class ExecutorFactoryManualABC(ABC):
             timeit=timeit,
             timeit_dir=timeit_destination,
             timeit_copy_command=timeit_copy_command,
+            column_command=columncommand,
         )
         with open(f"{self.jobs_dir}/{JOB_SCRIPT_NAME}", "w") as f:
             f.write(script)

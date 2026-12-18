@@ -142,7 +142,7 @@ class PrepareJobs(BaseTask):
 
         # Datasets that an earlier preparation already processed the same way are taken
         # from it: only the others get jobs
-        fingerprint = job_utils.setup_fingerprint(output_dir, self.cfg)
+        fingerprint = job_utils.setup_fingerprint(output_dir, config)
         keys = {name: job_utils.dataset_key(fileset, fingerprint) for name, fileset in config.filesets.items()}
         reused = {} if self.reprocess else job_utils.reusable_datasets(
             os.path.join(directory, "preparations"), keys, exclude=(preparation,)

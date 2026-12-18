@@ -301,32 +301,191 @@ def logical_file_name(path):
 
 def _without_object_ids(value):
     """A config.json entry without the `f_hash` and `id` of its cut functions, which come
-    from object identities and change from one process to the next."""
+    from object identities and change from one process to the next, and without the files
+    the code is in (code_fingerprint has the code itself)."""
     if isinstance(value, dict):
-        return {k: _without_object_ids(v) for k, v in value.items() if k not in ("f_hash", "id")}
+        return {k: _without_object_ids(v) for k, v in value.items()
+                if k not in ("f_hash", "id", "src_file", "srcfile")}
     if isinstance(value, list):
         return [_without_object_ids(v) for v in value]
     return value
 
 
-def setup_fingerprint(saved_dir, cfg):
-    """A hash of how the datasets are processed, from the files `Configurator.save_config`
-    wrote in ``saved_dir`` (config.json without its datasets, parameters_dump.yaml), the
-    config file ``cfg`` and the workflow's source file. Code kept elsewhere (cut functions
-    in another module, correction files) is not in it."""
+def setup_fingerprint(saved_dir, config):
+    """A hash of how the datasets are processed: the files `Configurator.save_config` wrote
+    in ``saved_dir`` (config.json without its datasets, parameters_dump.yaml) and the code
+    the configuration ``config`` uses (code_fingerprint). The config file itself is not in
+    it, so editing its list of datasets, or its comments, changes no dataset's key."""
     digest = hashlib.sha256()
     with open(os.path.join(saved_dir, "config.json")) as f:
-        config = json.load(f)
-    config.pop("datasets", None)
-    digest.update(json.dumps(_without_object_ids(config), sort_keys=True).encode())
-    # their contents only: the dump's path holds the preparation, and the config may move
-    sources = [os.path.join(saved_dir, "parameters_dump.yaml"), cfg]
-    sources.append(config.get("workflow", {}).get("srcfile") or "")
-    for path in sources:
-        digest.update(b"\0")
-        if path and os.path.isfile(path):
-            with open(path, "rb") as f:
-                digest.update(f.read())
+        config_json = json.load(f)
+    config_json.pop("datasets", None)
+    digest.update(json.dumps(_without_object_ids(config_json), sort_keys=True).encode())
+    # its contents only: the dump's path holds the preparation
+    digest.update(b"\0")
+    dump = os.path.join(saved_dir, "parameters_dump.yaml")
+    if os.path.isfile(dump):
+        with open(dump, "rb") as f:
+            digest.update(f.read())
+    digest.update(b"\0" + code_fingerprint(config).encode())
+    return digest.hexdigest()
+
+
+# The parts of a Configurator that hold the code run on the events
+CODE_ATTRIBUTES = (
+    "workflow", "workflow_options", "skim", "preselections", "categories",
+    "weights_classes", "calibrators", "variables", "columns",
+)
+# How far code_fingerprint follows the functions a function calls
+CODE_DEPTH = 6
+_SIMPLE = (bool, int, float, str, bytes, type(None))
+
+
+def _is_simple(value):
+    if isinstance(value, _SIMPLE):
+        return True
+    if isinstance(value, (tuple, list, frozenset, set)):
+        return all(_is_simple(v) for v in value)
+    if isinstance(value, dict):
+        return all(_is_simple(k) and _is_simple(v) for k, v in value.items())
+    return False
+
+
+def _stable_repr(value):
+    """repr of a simple value, with sets in a fixed order (their own order changes between
+    Python processes for strings)."""
+    if isinstance(value, (set, frozenset)):
+        return "{" + ", ".join(sorted(_stable_repr(v) for v in value)) + "}"
+    if isinstance(value, (list, tuple)):
+        return type(value).__name__ + "(" + ", ".join(_stable_repr(v) for v in value) + ")"
+    if isinstance(value, dict):
+        return "{" + ", ".join(sorted(f"{_stable_repr(k)}: {_stable_repr(v)}" for k, v in value.items())) + "}"
+    return repr(value)
+
+
+def _followed(obj):
+    """Whether code_fingerprint looks into ``obj``'s code: the analysis's and PocketCoffea's,
+    not that of installed libraries (numpy, awkward, coffea) or of Python itself."""
+    import inspect
+    import sysconfig
+    import types
+
+    module = getattr(obj, "__module__", None) or ""
+    if module.split(".")[0] == "pocket_coffea":
+        return True
+    if module in ("builtins", "abc", "typing") or module.split(".")[0] in ("dataclasses", "functools", "enum"):
+        return False
+    try:
+        path = inspect.getsourcefile(obj) or inspect.getfile(obj)
+    except (TypeError, OSError):
+        # Python code made at run time (cloudpickle, a REPL): look at it; compiled
+        # objects of libraries (numpy's ufuncs) have no code to look at
+        return isinstance(obj, (types.FunctionType, type))
+    libraries = {sysconfig.get_paths()[k] for k in ("stdlib", "platstdlib", "purelib", "platlib")}
+    return not any(os.path.abspath(path).startswith(os.path.abspath(lib) + os.sep) for lib in libraries)
+
+
+def _source_digest(obj):
+    """A hash of ``obj``'s source by its syntax tree (comments and formatting do not count),
+    or of its compiled code where the source is not available."""
+    import ast
+    import inspect
+    import textwrap
+
+    try:
+        tree = ast.parse(textwrap.dedent(inspect.getsource(obj)))
+        text = ast.dump(tree)
+    except (OSError, TypeError, SyntaxError, IndentationError):
+        code = getattr(obj, "__code__", None)
+        text = repr(_code_parts(code)) if code is not None else repr(obj)
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def _code_parts(code):
+    return (
+        code.co_code,
+        code.co_names,
+        tuple(_code_parts(c) if hasattr(c, "co_code") else repr(c) for c in code.co_consts),
+    )
+
+
+def _code_names(code):
+    names = set(code.co_names)
+    for const in code.co_consts:
+        if hasattr(const, "co_names"):
+            names |= _code_names(const)
+    return names
+
+
+def code_fingerprint(config):
+    """A hash of the code a configuration runs on the events: every function and class
+    that its skim, preselections, categories, weights, calibrators, workflow, variables and
+    columns reference, by their source's syntax tree, with the simple values they close
+    over, take as defaults or read from their module (a PT_CUT = 25 constant), and the
+    functions and classes these call or derive from, followed into the analysis's code and
+    PocketCoffea's (not into installed libraries). Where an object is defined does not
+    count, so the config file's other contents (its list of datasets) are not in it."""
+    import types
+
+    entries, seen = set(), set()
+
+    def visit(obj, depth):
+        if id(obj) in seen or depth > CODE_DEPTH:
+            return
+        if isinstance(obj, (types.ModuleType,)) or _is_simple(obj):
+            return
+        seen.add(id(obj))
+        if isinstance(obj, (staticmethod, classmethod)):
+            visit(obj.__func__, depth)
+        elif isinstance(obj, types.MethodType):
+            visit(obj.__func__, depth)
+        elif isinstance(obj, types.FunctionType):
+            if not _followed(obj):
+                return
+            name = f"{obj.__module__}.{obj.__qualname__}"
+            extra = []
+            for cell in obj.__closure__ or ():
+                try:
+                    value = cell.cell_contents
+                except ValueError:
+                    continue
+                extra.append(_stable_repr(value) if _is_simple(value) else type(value).__name__)
+                visit(value, depth + 1)
+            for value in [*(obj.__defaults__ or ()), *(obj.__kwdefaults__ or {}).values()]:
+                extra.append(_stable_repr(value) if _is_simple(value) else type(value).__name__)
+                visit(value, depth + 1)
+            for global_name in sorted(_code_names(obj.__code__)):
+                if global_name in obj.__globals__:
+                    value = obj.__globals__[global_name]
+                    if _is_simple(value):
+                        extra.append(f"{global_name}={_stable_repr(value)}")
+                    else:
+                        visit(value, depth + 1)
+            entries.add((name, _source_digest(obj), tuple(extra)))
+        elif isinstance(obj, type):
+            if not _followed(obj):
+                return
+            entries.add((f"{obj.__module__}.{obj.__qualname__}", _source_digest(obj), ()))
+            for base in obj.__mro__[1:]:
+                visit(base, depth + 1)
+            for value in vars(obj).values():
+                visit(value, depth + 1)
+        elif isinstance(obj, dict):
+            for key in sorted(obj, key=repr):
+                visit(obj[key], depth)
+        elif isinstance(obj, (list, tuple, set, frozenset)):
+            for value in obj:
+                visit(value, depth)
+        elif hasattr(obj, "__dict__") and _followed(type(obj)):
+            visit(type(obj), depth + 1)
+            for key in sorted(vars(obj)):
+                visit(vars(obj)[key], depth)
+
+    for attribute in CODE_ATTRIBUTES:
+        visit(getattr(config, attribute, None), 0)
+    digest = hashlib.sha256()
+    for name, source, extra in sorted(entries):
+        digest.update(f"{name} {source} {extra}\n".encode())
     return digest.hexdigest()
 
 

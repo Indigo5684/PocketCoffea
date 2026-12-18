@@ -20,9 +20,18 @@ FILESETS = {
 RUN_OPTIONS = {"max-events-per-job": {"default": 2000}, "chunksize": 100, "ignore-grid-certificate": True}
 
 
+def n_pv(events, params, **kwargs):
+    return events.PV.npvsGood > params["min"]
+
+
+def n_pv_changed(events, params, **kwargs):
+    return events.PV.npvsGood >= params["min"]
+
+
 class FakeConfig:
-    def __init__(self, filesets):
+    def __init__(self, filesets, skim=(n_pv,)):
         self.filesets = filesets
+        self.skim = list(skim)
         self.do_postprocessing = True
         self.columns = {}
         self.workflow_options = {}
@@ -49,8 +58,9 @@ def store(tmp_path, monkeypatch):
     return tmp_path / "store"
 
 
-def fake_loader(filesets, run_options, f_hash=1):
-    """load_analysis_config: the config, and the files save_config writes."""
+def fake_loader(filesets, run_options, f_hash=1, skim=(n_pv,)):
+    """load_analysis_config: the config (its skim: the code it runs), and the files
+    save_config writes."""
     def load(cfg, output_dir):
         config = {"datasets": {"names": sorted(filesets)},
                   "skim": [{"function": {"name": "nPV", "f_hash": f_hash}, "id": f"nPV__{f_hash}"}]}
@@ -58,7 +68,7 @@ def fake_loader(filesets, run_options, f_hash=1):
             json.dump(config, f)
         with open(f"{output_dir}/parameters_dump.yaml", "w") as f:
             f.write("jets: {}\n")
-        return FakeConfig(json.loads(json.dumps(filesets))), dict(run_options)
+        return FakeConfig(json.loads(json.dumps(filesets)), skim), dict(run_options)
     return load
 
 
@@ -350,8 +360,17 @@ def test_reprocess_and_a_changed_setup_make_every_job(store, monkeypatch):
     assert len(prepare_again(store, monkeypatch, FILESETS, reprocess=True)["jobs"]) == 3
     # the cut functions' object hashes change in every process: not a change of setup
     assert prepare_again(store, monkeypatch, FILESETS, loader={"f_hash": 2})["jobs"] == []
-    (store / "config.py").write_text("changed")
-    assert len(prepare_again(store, monkeypatch, FILESETS, cfg=str(store / "config.py"))["jobs"]) == 3
+    assert len(prepare_again(store, monkeypatch, FILESETS, loader={"skim": (n_pv_changed,)})["jobs"]) == 3
+
+
+def test_editing_the_config_file_alone_keeps_the_outputs(store, monkeypatch):
+    """Only the code the configuration runs is in the key, not the config file's bytes:
+    taking a dataset out of its list keeps the others' outputs."""
+    _, first = prepare()
+    finish(first)
+    (store.parent / "config.py").write_text("# the datasets: TT only\ncfg = None\n")
+    second = prepare_again(store, monkeypatch, {"TT_2018": FILESETS["TT_2018"]})
+    assert second["jobs"] == [] and sorted(second["reused"]) == ["TT_2018"]
 
 
 def test_jobs_mixing_datasets_are_never_reused(store, monkeypatch):

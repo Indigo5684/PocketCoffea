@@ -153,6 +153,8 @@ If a task has already been executed and you want to rerun it you can use the `--
 law run Plotter --cfg config.py --remove-output 0,i,1
 ```
 
+When a task refuses a parameter before anything runs (for example `PrepareJobs` or `Merge` finding something wrong), law shows only the message. Set `POCKET_COFFEA_LAW_TRACEBACK=1` to see the whole traceback. Errors that are not such a refusal, and errors of a task that was already running, always keep their traceback.
+
 The plotting tasks (`Plotter`, `PlotSystematics`) also run again by themselves when what they plot changed: their `.plots_done` file records the coffea output they read (path, size and modification time), the contents of its `parameters_dump.yaml` and `config.json` and of `--plot-style`, and the plotting parameters (`--variables`, `--plot-format`, ...; not `--plot-workers` or `--plot-verbose`), and the task is complete only while they are the same. Plots made before this was recorded are made again once. If the coffea output was deleted, the plots stay complete.
 
 ## Dataset lists

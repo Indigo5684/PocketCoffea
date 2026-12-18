@@ -7,7 +7,11 @@ from pathlib import Path
 import law
 import luigi
 
+from pocket_coffea.law_tasks import refusals
+
 law.contrib.load("wlcg")
+# a task's refusal before anything runs is logged as its message, not a traceback
+refusals.install()
 
 
 class BaseTask(law.Task):

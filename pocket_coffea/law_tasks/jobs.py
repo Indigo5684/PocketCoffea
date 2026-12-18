@@ -1,0 +1,242 @@
+"""Helpers of the law tasks that prepare PocketCoffea's batch jobs and run them
+(`pocket_coffea.law_tasks.tasks.jobs`). They do not import law, so that they can be
+tested without it."""
+
+import contextlib
+import datetime
+import glob
+import json
+import os
+import shutil
+import socket
+import subprocess
+
+# Written by PrepareJobs in its output directory while it prepares the jobs, and held by
+# RunJobs while it submits and polls them: two law runs never prepare one directory at
+# once, and a preparation never starts while another law run watches the jobs
+LOCK_NAME = "jobs.lock"
+# A job's output smaller than this is not a result: the job failed (law's resubmission
+# then reruns it). The job script reports a failure through its flag files and exits 0,
+# so the output is the only sure sign of success
+MIN_OUTPUT_BYTES = 10
+# periodic_hold_subcode of a job held for running past its wall-time limit
+WALL_TIME_HOLD_SUBCODE = 4242
+
+
+def new_preparation_id():
+    """A name for one preparation of the jobs, never given twice: the UTC time and six
+    random hex digits ("20261218T101500Z-3fa9c1")."""
+    now = datetime.datetime.now(datetime.timezone.utc)
+    return f"{now:%Y%m%dT%H%M%SZ}-{os.urandom(3).hex()}"
+
+
+def _now():
+    return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+
+
+@contextlib.contextmanager
+def directory_lock(directory, holder):
+    """Hold `<directory>/jobs.lock` for the block. The file is created exclusively and
+    names its holder (``holder``, the host and the process). The same process can hold
+    it again inside the block (a law run that prepares the jobs and then submits them).
+
+    :raises RuntimeError: when another process holds it, saying who and how to remove a
+        stale lock
+    """
+    os.makedirs(directory, exist_ok=True)
+    lock = os.path.join(os.path.abspath(directory), LOCK_NAME)
+    try:
+        handle = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+    except FileExistsError:
+        record = _read_json(lock)
+        if record.get("host") == socket.gethostname() and record.get("pid") == os.getpid():
+            yield
+            return
+        raise RuntimeError(_lock_holder_message(lock, record)) from None
+    try:
+        with os.fdopen(handle, "w") as stream:
+            json.dump(
+                {"task": holder, "host": socket.gethostname(), "pid": os.getpid(), "since": _now()},
+                stream,
+            )
+        yield
+    finally:
+        os.unlink(lock)
+
+
+def _lock_holder_message(lock, record):
+    host, pid = record.get("host", "?"), record.get("pid")
+    gone = ""
+    if host == socket.gethostname() and isinstance(pid, int):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            gone = f" No process {pid} runs on this host now."
+        except OSError:  # it runs, as another user
+            pass
+    return (
+        f"{os.path.dirname(lock)} is in use by {record.get('task', 'a law task')} of process "
+        f"{pid if pid is not None else '?'} on {host} since {record.get('since', '?')}: "
+        f"wait for that law run to end.{gone} If it has ended (killed, or its node "
+        f"rebooted), the lock is stale: delete {lock} and run again."
+    )
+
+
+def _read_json(path):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def law_submitted_job_ids(directory):
+    """The HTCondor ids ("123.0") of the jobs that law's HTCondor workflow submitted from
+    ``directory`` (its `htcondor_jobs*.json` records)."""
+    ids = set()
+    for record in glob.glob(os.path.join(directory, "htcondor_jobs*.json")):
+        for job in _read_json(record).get("jobs", {}).values():
+            if isinstance(job, dict) and job.get("job_id"):
+                ids.add(str(job["job_id"]))
+    return sorted(ids)
+
+
+def query_condor_queue(job_ids):
+    """The jobs among ``job_ids`` that HTCondor still lists (idle, running or held).
+
+    Kept apart so that tests can replace it.
+
+    :return: the ids, or a string saying why the queue could not be read
+    """
+    if shutil.which("condor_q") is None:
+        return "condor_q is not available here"
+    clusters = sorted({job_id.split(".")[0] for job_id in job_ids})
+    try:
+        result = subprocess.run(
+            ["condor_q", *clusters, "-af", "ClusterId", "ProcId"],
+            capture_output=True, text=True, timeout=120,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return f"condor_q failed: {error}"
+    if result.returncode != 0:
+        return f"condor_q failed: {result.stderr.strip() or result.returncode}"
+    listed = {".".join(line.split()) for line in result.stdout.splitlines() if line.strip()}
+    return sorted(listed & set(job_ids))
+
+
+def refuse_queued_jobs(law_directory, query=None):
+    """Refuse to prepare the jobs again while HTCondor still lists jobs that law submitted
+    for the last preparation: they would go on running unwatched. Where the queue cannot
+    be read, warn and go on: a late job writes into its own preparation's directory,
+    which nothing reads any more.
+
+    :raises RuntimeError: naming the jobs and how to remove them
+    :return: a warning, or None
+    """
+    ids = law_submitted_job_ids(law_directory)
+    if not ids:
+        return None
+    queued = (query or query_condor_queue)(ids)
+    if isinstance(queued, str):
+        return (
+            f"Jobs were submitted for the last preparation and {queued}. Preparing again: "
+            "remove any of them still queued (condor_rm), their outputs are not read."
+        )
+    if not queued:
+        return None
+    clusters = sorted({job.split(".")[0] for job in queued})
+    shown = " ".join(clusters[:10]) + (" ..." if len(clusters) > 10 else "")
+    raise RuntimeError(
+        f"{len(queued)} HTCondor job(s) of the last preparation are still queued or running, "
+        f"and the jobs are being prepared again: they would go on running unwatched. Wait for "
+        f"them, or remove them with `condor_rm {shown}`, and run again. law's record of them is "
+        f"in {law_directory}."
+    )
+
+
+def job_succeeded(output_file):
+    """Whether a job left a real output: the file exists and has at least
+    MIN_OUTPUT_BYTES."""
+    try:
+        return os.path.getsize(output_file) >= MIN_OUTPUT_BYTES
+    except OSError:
+        return False
+
+
+def wall_time_lines(limit_s, site=None):
+    """Submit lines that hold a job running longer than ``limit_s`` seconds in its current
+    execution. RunJobs removes held jobs, so law sees it fail and resubmits it, within
+    its --retries. At lxplus, `+MaxRuntime` asks for that time (plus five minutes) in
+    place of the queue's. None or 0: no limit."""
+    if not limit_s:
+        return []
+    limit_s = int(limit_s)
+    hours = f"{limit_s / 3600:.2f}".rstrip("0").rstrip(".")
+    lines = [
+        ("periodic_hold", f"(JobStatus == 2) && ((time() - JobCurrentStartDate) > {limit_s})"),
+        ("periodic_hold_reason", f'"Ran past its wall-time limit of {hours} h: law resubmits it"'),
+        ("periodic_hold_subcode", WALL_TIME_HOLD_SUBCODE),
+    ]
+    if site == "lxplus":
+        lines.append(("+MaxRuntime", limit_s + 300))
+    return lines
+
+
+def write_jobs_record(path, preparation, jobs, resources):
+    """Write the record RunJobs builds its branches from, atomically: one entry per
+    `PreparedJob`, the preparation id and the jobs' resources."""
+    record = {
+        "preparation": preparation,
+        "resources": resources,
+        "jobs": [
+            {
+                "index": job.index,
+                "script": job.script,
+                "arguments": list(job.arguments),
+                "input_files": list(job.input_files),
+                "output_file": job.output_file,
+                "chunksize": job.chunksize,
+                "datasets": sorted(job.fileset),
+            }
+            for job in jobs
+        ],
+    }
+    partial = f"{path}.{os.getpid()}.tmp"
+    with open(partial, "w") as f:
+        json.dump(record, f, indent=1)
+    os.replace(partial, path)
+    return record
+
+
+def run_prepared_job(job, scratch, run=subprocess.run):
+    """Run one prepared job as HTCondor would: its input files copied into ``scratch``, its
+    script started there with its arguments. Returns the script's exit status, which
+    does not tell whether the job succeeded (job_succeeded does)."""
+    for path in job["input_files"]:
+        shutil.copy(path, os.path.join(scratch, os.path.basename(path)))
+    environment = {**os.environ, "_CONDOR_SCRATCH_DIR": str(scratch)}
+    script = os.path.join(scratch, os.path.basename(job["script"]))
+    return run(["bash", script, *job["arguments"]], cwd=scratch, env=environment).returncode
+
+
+def remove_flag_files(jobs_dir, index):
+    """Remove the flag files that an earlier attempt of job ``index`` left (the job script
+    only adds them)."""
+    for flag in ("idle", "running", "done", "failed", "timeout"):
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(os.path.join(jobs_dir, f"job_{index}.{flag}"))
+
+
+def copy_proxy(destination):
+    """Copy the grid proxy of this session to ``destination``, readable by the user alone,
+    where the jobs read it (`PreparedJob.input_files`). Nothing to do when it is there."""
+    from pocket_coffea.utils.network import get_proxy_path
+
+    source = get_proxy_path()
+    if os.path.abspath(source) == os.path.abspath(destination):
+        return
+    partial = f"{destination}.{os.getpid()}.tmp"
+    handle = os.open(partial, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
+    with os.fdopen(handle, "wb") as out, open(source, "rb") as src:
+        shutil.copyfileobj(src, out)
+    os.replace(partial, destination)

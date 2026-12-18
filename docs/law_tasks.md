@@ -22,6 +22,7 @@ law checks wether the output of a tasks exists and runs the task and its depende
 The following tasks are available in PocketCoffea (`pocket_coffea/law_tasks/tasks`):
   - `CreateDatasets`: prepare datasets for processing
   - `Runner`: run the analysis on the datasets
+  - `PrepareJobs` and `RunJobs`: run the analysis as HTCondor jobs, one law branch per job (see [Batch jobs](#batch-jobs))
   - `Plotter`: create histogram plots from the processed datasets
   - `PlotSystematics`: create histogram plots for systematic shifts
   - `DatacardProducer`: create datacards and shapes files for statistical analysis with [combine](https://cms-analysis.github.io/HiggsAnalysis-CombinedLimit/latest/)
@@ -150,6 +151,32 @@ If a task has already been executed and you want to rerun it you can use the `--
 ```bash
 law run Plotter --cfg config.py --remove-output 0,i,1
 ```
+
+## Batch jobs
+
+`Runner` runs with an executor that streams the work (iterative, futures, dask). To run the analysis as HTCondor jobs, as `condor@lxplus` does, use `RunJobs`. Add its module to `law.cfg`:
+```bash
+[modules]
+pocket_coffea.law_tasks.tasks.jobs
+```
+
+`PrepareJobs` splits the datasets into jobs, with the same run options as the manual-job executors (`max-events-per-job`, `chunksize`, `cores-per-worker`, `mem-per-worker`, `queue`, `worker-image`, ...), taken from the `run_options` of the config and the defaults of `--executor` (default `condor@lxplus`). It submits nothing. `RunJobs` then runs each job as a branch of a law HTCondor workflow:
+```bash
+law run RunJobs --cfg config.py --version v01 --retries 3 --poll-interval 2min
+law run RunJobs --cfg config.py --version v01 --print-status 1   # the jobs' status
+law run RunJobs --cfg config.py --version v01 --workflow local   # the jobs run here, one after the other
+```
+law submits the jobs, polls them, resubmits a failed job up to `--retries` times and stops when all are done. If the law run is interrupted, run the same command again: it polls the jobs already submitted. The jobs run the job script of the manual-job executors, so their outputs are the usual `output_job_{i}.coffea`, which `merge-outputs` merges.
+
+- **The jobs must see `$ANALYSIS_STORE` at the same path** as the node that submits them (AFS or EOS at CERN). Each job runs law in the image of `worker-image`, with `$ANALYSIS_STORE`, `$LAW_CONFIG_FILE` and the `PYTHONPATH` of the submitting session (PocketCoffea's directory first).
+- **A job succeeds only if it leaves its output** (at least 10 bytes): the job script reports a failure through its flag files and exits 0.
+- **Held jobs are removed**, so law counts them as failed and resubmits them. `--job-max-runtime <hours>` holds a job that runs longer than that, so it is resubmitted too; at lxplus it also sets the job's `+MaxRuntime`.
+- **Each preparation has its own directory**, `<store>/<version>/PrepareJobs/preparations/<id>/` with `jobs/` and `output/`; `jobs.json` names the current one. To prepare again (another config, more datasets), remove the preparation with `law run PrepareJobs <the same parameters> --remove-output 0,a,1`, then run `RunJobs`: outputs of the earlier preparation are never mixed with the new ones, and a job submitted for it refuses to run. law's record of the earlier jobs and their logs are moved to `law-before-<id>/`. Earlier preparations are kept: delete them once none of their jobs runs.
+- **Preparing again is refused while jobs of the last preparation are still in the HTCondor queue**: wait for them or remove them with `condor_rm`. Where `condor_q` cannot be run, a warning is shown instead.
+- **One law run at a time works in the directory**: `PrepareJobs` holds `jobs.lock` there while it prepares, and `RunJobs` while it submits and polls. A law run that finds it held stops and names the holder. If that law run was killed, delete the stale lock.
+- If the jobs need a grid proxy, `RunJobs` copies it to `$HOME` before submitting, where the jobs read it.
+- Each job's output and error go to `law/logs/job_<cluster>.<process>.out`, beside HTCondor's event log. Add `--transfer-logs` to also get law's own log of each job.
+- `split-by-category` is not supported: a job would write one output per category.
 
 ## File Transfer to WLCG
 

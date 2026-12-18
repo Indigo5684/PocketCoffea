@@ -90,8 +90,8 @@ class runnerconfig(luigi.Config):
     test = luigi.BoolParameter(
         description="Run with limit 1 interactively", default=False
     )
-    limit_files = luigi.IntParameter(description="Limit number of files", default=None)
-    limit_chunks = luigi.IntParameter(
+    limit_files = luigi.OptionalIntParameter(description="Limit number of files", default=None)
+    limit_chunks = luigi.OptionalIntParameter(
         description="Limit number of chunks", default=None
     )
     executor = luigi.Parameter(
@@ -104,7 +104,7 @@ class runnerconfig(luigi.Config):
     process_separately = luigi.BoolParameter(
         description="Process each dataset separately", default=False
     )
-    skip_bad_files = luigi.BoolParameter(
+    skip_bad_files = luigi.OptionalBoolParameter(
         description="Skip bad files during processing", default=None
     )
 

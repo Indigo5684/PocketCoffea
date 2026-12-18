@@ -7,3 +7,4 @@ prune notebooks
 prune config
 prune docs
 prune datasets
+recursive-include pocket_coffea/law_tasks *.sh

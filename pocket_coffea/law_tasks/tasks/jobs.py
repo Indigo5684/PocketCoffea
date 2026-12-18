@@ -1,0 +1,288 @@
+"""Batch jobs with law: PrepareJobs splits the datasets into PocketCoffea jobs (the
+manual-job executors' `prepare`), RunJobs runs them, one law branch per job, on
+HTCondor (``--workflow htcondor``, the default) or here (``--workflow local``).
+
+law then submits, polls, resubmits failed jobs (``--retries``) and shows their status
+(``--print-status``) in place of `check-jobs`. The jobs must see the store
+($ANALYSIS_STORE) at the same path as the submitting node (AFS or EOS at CERN)."""
+
+import contextlib
+import os
+import tempfile
+from pathlib import Path
+
+import law
+import luigi
+
+import pocket_coffea
+from pocket_coffea.executors.executors_manual_jobs import PrepareOnlyExecutorFactory
+from pocket_coffea.law_tasks import jobs as job_utils
+from pocket_coffea.law_tasks.configuration.general import baseconfig, runnerconfig
+from pocket_coffea.law_tasks.tasks.base import BaseTask
+from pocket_coffea.law_tasks.tasks.datasets import CreateDatasets
+from pocket_coffea.law_tasks.utils import (
+    extract_executor_and_site,
+    load_analysis_config,
+    load_run_options,
+)
+
+law.contrib.load("htcondor")
+
+JOBS_RECORD = "jobs.json"
+BOOTSTRAP_FILE = Path(__file__).resolve().parent.parent / "bootstrap.sh"
+
+logger = law.logger.get_logger(__name__)
+
+
+def executor_parameter():
+    """The jobs' --executor: its default run options are the jobs' (runnerconfig's
+    --executor, whose default is "iterative", is the Runner's)."""
+    return luigi.Parameter(
+        default="condor@lxplus",
+        description=(
+            "Executor whose default run options the jobs get (memory, cores, queue, image, "
+            "eos-prefix); law submits the jobs, not this executor. Default: condor@lxplus"
+        ),
+    )
+
+
+@luigi.util.inherits(baseconfig, runnerconfig)
+class PrepareJobs(BaseTask):
+    """Split the datasets into PocketCoffea jobs and write what they need, without
+    submitting them. Each preparation writes into a new directory,
+    ``preparations/<id>/`` (jobs and outputs), so the outputs of an earlier preparation
+    are never mixed with this one's; ``jobs.json`` names the current one."""
+
+    executor = executor_parameter()
+
+    def requires(self):
+        return CreateDatasets.req(self)
+
+    def store_parts(self):
+        if self.test:
+            return super().store_parts() + ("test",)
+        return super().store_parts()
+
+    def output(self):
+        return {"jobs": self.local_file_target(JOBS_RECORD)}
+
+    def law_directory(self):
+        """Where RunJobs keeps law's submission records and the jobs' logs."""
+        return self.local_path("law")
+
+    def run(self):
+        directory = self.local_path()
+        with job_utils.directory_lock(directory, self.task_family):
+            warning = job_utils.refuse_queued_jobs(self.law_directory())
+            if warning:
+                logger.warning(warning)
+            preparation = job_utils.new_preparation_id()
+            # law's record of the jobs of the last preparation: RunJobs would poll them as
+            # this one's. Kept beside, with their logs
+            if os.path.exists(self.law_directory()):
+                os.replace(self.law_directory(), self.local_path(f"law-before-{preparation}"))
+            self.prepare(directory, preparation)
+
+    def prepare(self, directory, preparation):
+        base = Path(directory, "preparations", preparation)
+        output_dir = base / "output"
+        output_dir.mkdir(parents=True)
+
+        config, run_options = load_analysis_config(self.cfg, output_dir=str(output_dir))
+        run_options, config = load_run_options(
+            run_options=run_options,
+            executor=self.executor,
+            config=config,
+            test=self.test,
+            scaleout=self.scaleout,
+            limit_files=self.limit_files,
+            limit_chunks=self.limit_chunks,
+        )
+        if self.skip_bad_files is not None:
+            run_options["skip-bad-files"] = self.skip_bad_files
+        if run_options.get("split-by-category"):
+            raise ValueError(
+                "split-by-category is not supported by PrepareJobs: a job then writes one "
+                "output per category, and RunJobs checks one output per job."
+            )
+        run_options["jobs-dir"] = str(base)
+        run_options["job-name"] = "jobs"
+
+        factory = PrepareOnlyExecutorFactory(run_options, outputdir=str(output_dir))
+        jobs = factory.prepare(config, config.filesets, str(output_dir))
+        _, site = extract_executor_and_site(self.executor)
+        resources = {
+            "site": site,
+            "cores": run_options["cores-per-worker"],
+            "memory": run_options.get("mem-per-worker"),
+            "disk": run_options.get("disk-per-worker"),
+            "queue": run_options.get("queue"),
+            "image": run_options.get("worker-image"),
+            "accounting_group": run_options.get("accounting-group"),
+            "proxy": getattr(factory, "x509_path", None),
+        }
+        job_utils.write_jobs_record(self.output()["jobs"].path, preparation, jobs, resources)
+        logger.info(f"Prepared {len(jobs)} jobs in {base}")
+
+
+@luigi.util.inherits(baseconfig, runnerconfig)
+class RunJobs(BaseTask, law.htcondor.HTCondorWorkflow, law.LocalWorkflow):
+    """Run the jobs of PrepareJobs, one law branch per job.
+
+    A job succeeds only if it leaves an output file: the job script reports a failure
+    through flag files and exits 0. A held job is removed, so law sees it fail and
+    resubmits it within ``--retries``; ``--job-max-runtime`` holds jobs that run longer."""
+
+    executor = executor_parameter()
+    preparation = luigi.Parameter(
+        default="",
+        significant=False,
+        description="(set by RunJobs for its HTCondor jobs) the preparation the job was submitted for",
+    )
+    job_max_runtime = luigi.FloatParameter(
+        default=0.0,
+        significant=False,
+        description=(
+            "Hours after which a running job is held, and so removed and resubmitted by law; "
+            "at lxplus also the job's +MaxRuntime. 0: no limit (the queue's). Default: 0"
+        ),
+    )
+
+    # Select the branches again once the jobs are prepared within this law run
+    reset_branch_map_before_run = True
+
+    def prepare_jobs_task(self):
+        return PrepareJobs.req(self)
+
+    def workflow_requires(self):
+        requirements = super().workflow_requires()
+        requirements["jobs"] = self.prepare_jobs_task()
+        return requirements
+
+    def requires(self):
+        # An HTCondor job (--preparation set) runs jobs prepared before it was submitted;
+        # requiring them would make the worker build CreateDatasets, which looks for the
+        # dataset definitions in its own working directory
+        return [] if self.preparation else self.prepare_jobs_task()
+
+    def jobs_record(self):
+        return self.prepare_jobs_task().output()["jobs"].load(formatter="json")
+
+    @law.dynamic_workflow_condition
+    def workflow_condition(self):
+        return self.prepare_jobs_task().complete()
+
+    @workflow_condition.create_branch_map
+    def create_branch_map(self):
+        return dict(enumerate(self.jobs_record()["jobs"]))
+
+    @workflow_condition.output
+    def output(self):
+        return law.LocalFileTarget(self.branch_data["output_file"])
+
+    def run(self):
+        current = self.jobs_record()["preparation"]
+        if self.preparation and self.preparation != current:
+            raise RuntimeError(
+                f"Job {self.branch} was submitted for preparation {self.preparation}, and the "
+                f"jobs were prepared again since ({current}): not run."
+            )
+        if self.preparation:  # an HTCondor job: its law run holds the lock
+            self.run_job()
+            return
+        with job_utils.directory_lock(self.prepare_jobs_task().local_path(), self.task_family):
+            proxy = self.jobs_record()["resources"].get("proxy")
+            if proxy:
+                job_utils.copy_proxy(proxy)
+            self.run_job()
+
+    def run_job(self):
+        """Run this branch's job in a scratch directory and check its output."""
+        job = self.branch_data
+        output = self.output()
+        output.remove()
+        job_utils.remove_flag_files(os.path.dirname(job["script"]), job["index"])
+        with tempfile.TemporaryDirectory(dir=os.environ.get("LAW_JOB_TMP")) as scratch:
+            job_utils.run_prepared_job(job, scratch)
+        if not job_utils.job_succeeded(output.path):
+            failed = os.path.join(os.path.dirname(job["script"]), f"job_{job['index']}.failed")
+            raise RuntimeError(
+                f"Job {self.branch} wrote no output {output.path}"
+                + (" (the job script marked it failed)" if os.path.exists(failed) else "")
+                + ": see its log above."
+            )
+
+    # HTCondor
+    def htcondor_output_directory(self):
+        return law.LocalDirectoryTarget(self.prepare_jobs_task().law_directory())
+
+    def htcondor_create_job_file_factory(self, **kwargs):
+        # The submit files go in the store, not in this node's /tmp (law's default):
+        # the schedd may run on another machine and read them later
+        if not kwargs.get("dir"):
+            files = os.path.join(self.prepare_jobs_task().law_directory(), "files")
+            os.makedirs(files, exist_ok=True)
+            kwargs.update(dir=files, mkdtemp=True)
+        return super().htcondor_create_job_file_factory(**kwargs)
+
+    def htcondor_bootstrap_file(self):
+        return law.JobInputFile(str(BOOTSTRAP_FILE), share=True, render_job=True)
+
+    def htcondor_use_local_scheduler(self):
+        # A job has no central luigi scheduler to reach
+        return True
+
+    def htcondor_cmdline_args(self):
+        return {"--preparation": self.jobs_record()["preparation"]}
+
+    @contextlib.contextmanager
+    def htcondor_workflow_run_context(self):
+        """While it submits and polls: the PrepareJobs directory locked, so that no other
+        law run prepares the jobs again meanwhile, and the grid proxy copied where the
+        jobs read it."""
+        with job_utils.directory_lock(self.prepare_jobs_task().local_path(), self.task_family):
+            proxy = self.jobs_record()["resources"].get("proxy")
+            if proxy:
+                job_utils.copy_proxy(proxy)
+            with super().htcondor_workflow_run_context():
+                yield
+
+    def htcondor_job_config(self, config, job_num, branches):
+        resources = self.jobs_record()["resources"]
+        site = resources.get("site")
+        pythonpath = [os.path.dirname(os.path.dirname(pocket_coffea.__file__))]
+        pythonpath += [p for p in os.environ.get("PYTHONPATH", "").split(":") if p]
+        config.render_variables.update(
+            analysis_store=os.environ["ANALYSIS_STORE"],
+            law_config_file=os.environ.get("LAW_CONFIG_FILE", ""),
+            pythonpath=":".join(dict.fromkeys(pythonpath)),
+        )
+        # The jobs' own output and HTCondor's event log, relative to law's directory (the
+        # submission's initialdir): without them a job that fails before its task runs
+        # leaves nothing to read
+        os.makedirs(os.path.join(self.prepare_jobs_task().law_directory(), "logs"), exist_ok=True)
+        lines = [
+            ("output", "logs/job_$(Cluster).$(Process).out"),
+            ("error", "logs/job_$(Cluster).$(Process).out"),
+            ("log", "logs/job_$(Cluster).log"),
+            ("RequestCpus", resources["cores"]),
+        ]
+        if resources.get("memory"):
+            lines.append(("RequestMemory", resources["memory"]))
+        if resources.get("disk"):
+            lines.append(("RequestDisk", resources["disk"]))
+        if resources.get("proxy"):
+            lines.append(("x509userproxy", resources["proxy"]))
+        if resources.get("image"):
+            lines.append(("MY.SingularityImage", f'"{resources["image"]}"'))
+        if resources.get("accounting_group"):
+            lines.append(("+AccountingGroup", f'"{resources["accounting_group"]}"'))
+        if site == "lxplus":
+            lines += [("+JobFlavour", f'"{resources["queue"]}"'), ("MY.SendCredential", True)]
+        # law counts a held job as failed and submits it again: the held one leaves the
+        # queue, rather than run later beside its replacement
+        lines.append(("periodic_remove", "(JobStatus == 5)"))
+        lines += job_utils.wall_time_lines(self.job_max_runtime * 3600, site)
+        config.custom_content += lines
+        return config
+

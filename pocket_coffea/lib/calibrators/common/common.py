@@ -681,6 +681,12 @@ class METCalibrator(Calibrator):
 
         components = ({field: ak.zeros_like(events[self.rawMet_branch]["pt"])
                        for field in self.component_fields} if self.store_components else {})
+        if not self.met_calib_active:
+            # Type-1 not recomputed for this dataset (e.g. Run 2 data with the default
+            # parameters): start from the MET as NanoAOD has it, already Type-1 corrected,
+            # not from the raw MET. Only the lepton terms below are applied to it.
+            met_final = vector.zip({"rho": events[self.met_branch]["pt"],
+                                    "phi": events[self.met_branch]["phi"]})
         # Check if the MET calibration is active
         if self.met_calib_active:
             # print("Calibrating METs using jet collection:", self.jet_collection)

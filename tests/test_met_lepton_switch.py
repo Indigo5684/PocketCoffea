@@ -18,7 +18,8 @@ def _calibrator(propagate):
 
 def _events():
     return ak.Array({
-        "RawPuppiMET": {"pt": [100.0, 50.0], "phi": [0.0, 1.0]},
+        "RawPuppiMET": {"pt": [80.0, 40.0], "phi": [0.0, 1.0]},
+        "PuppiMET": {"pt": [100.0, 50.0], "phi": [0.0, 1.0]},
         "Electron": {"pt": [[55.0], []], "phi": [[0.0], []]},
         "Muon": {"pt": [[], [33.0]], "phi": [[], [1.0]]},
     })
@@ -33,7 +34,7 @@ def test_default_propagates_lepton_shifts():
     assert np.allclose(ak.to_numpy(out["PuppiMET.delta_electron_px"]), [5.0, 0.0])
 
 
-def test_switch_off_leaves_raw_met_untouched():
+def test_switch_off_leaves_met_untouched():
     out = _calibrator(False).calibrate(_events(), ORIG, "nominal")
     assert np.allclose(ak.to_numpy(out["PuppiMET.pt"]), [100.0, 50.0])
     assert np.allclose(ak.to_numpy(out["PuppiMET.phi"]), [0.0, 1.0])

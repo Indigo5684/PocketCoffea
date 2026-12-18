@@ -153,6 +153,8 @@ If a task has already been executed and you want to rerun it you can use the `--
 law run Plotter --cfg config.py --remove-output 0,i,1
 ```
 
+The plotting tasks (`Plotter`, `PlotSystematics`) also run again by themselves when what they plot changed: their `.plots_done` file records the coffea output they read (path, size and modification time), the contents of its `parameters_dump.yaml` and `config.json` and of `--plot-style`, and the plotting parameters (`--variables`, `--plot-format`, ...; not `--plot-workers` or `--plot-verbose`), and the task is complete only while they are the same. Plots made before this was recorded are made again once. If the coffea output was deleted, the plots stay complete.
+
 ## Dataset lists
 
 `CreateDatasets` queries each key of the datasets definition on its own and keeps the result in `<store>/<version>/CreateDatasets/resolved/<key>/`, with a record of what it was queried from and when. Then it writes the dataset json files from these parts. A later run queries only:

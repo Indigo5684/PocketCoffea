@@ -42,13 +42,25 @@ def store(tmp_path, monkeypatch):
     # law reuses a task made with the same parameters, with the branch map it read
     law.task.base.BaseRegister._BaseRegister__instance_cache.clear()
     monkeypatch.setenv("ANALYSIS_STORE", str(tmp_path / "store"))
-    monkeypatch.setattr(job_tasks, "load_analysis_config",
-                        lambda cfg, output_dir: (FakeConfig(FILESETS), dict(RUN_OPTIONS)))
+    monkeypatch.setattr(job_tasks, "load_analysis_config", fake_loader(FILESETS, RUN_OPTIONS))
     return tmp_path / "store"
 
 
+def fake_loader(filesets, run_options, f_hash=1):
+    """load_analysis_config: the config, and the files save_config writes."""
+    def load(cfg, output_dir):
+        config = {"datasets": {"names": sorted(filesets)},
+                  "skim": [{"function": {"name": "nPV", "f_hash": f_hash}, "id": f"nPV__{f_hash}"}]}
+        with open(f"{output_dir}/config.json", "w") as f:
+            json.dump(config, f)
+        with open(f"{output_dir}/parameters_dump.yaml", "w") as f:
+            f.write("jets: {}\n")
+        return FakeConfig(json.loads(json.dumps(filesets))), dict(run_options)
+    return load
+
+
 def prepare(**params):
-    task = job_tasks.PrepareJobs(cfg="config.py", version="v1", **params)
+    task = job_tasks.PrepareJobs(**{"cfg": "config.py", "version": "v1", **params})
     task.run()
     return task, task.output()["jobs"].load(formatter="json")
 
@@ -74,7 +86,7 @@ def test_each_preparation_has_its_own_directory(store):
 
 def test_split_by_category_is_refused(store, monkeypatch):
     monkeypatch.setattr(job_tasks, "load_analysis_config",
-                        lambda cfg, output_dir: (FakeConfig(FILESETS), {**RUN_OPTIONS, "split-by-category": True}))
+                        fake_loader(FILESETS, {**RUN_OPTIONS, "split-by-category": True}))
     with pytest.raises(ValueError, match="split-by-category"):
         prepare()
 
@@ -277,3 +289,92 @@ def test_size_in_mb():
         2048, 2048, 1536, 2048, 1, None]
     with pytest.raises(ValueError):
         job_utils.size_in_mb("lots")
+
+
+def finish(record, skip=()):
+    """Write the outputs of the jobs of a preparation, as RunJobs would."""
+    for job in record["jobs"]:
+        if job["index"] not in skip:
+            with open(job["output_file"], "w") as f:
+                f.write("a real output")
+
+
+def prepare_again(store, monkeypatch, filesets, run_options=RUN_OPTIONS, **params):
+    law.task.base.BaseRegister._BaseRegister__instance_cache.clear()
+    (store / "v1" / "PrepareJobs" / "jobs.json").unlink()
+    monkeypatch.setattr(job_tasks, "load_analysis_config", fake_loader(filesets, run_options, **params.pop("loader", {})))
+    return prepare(**params)[1]
+
+
+WW = {"files": ["root://site.example//store/mc/WW0.root"], "metadata": {"nevents": "1000", "sample": "WW", "year": "2018"}}
+
+
+def test_only_new_datasets_get_jobs(store, monkeypatch):
+    _, first = prepare()
+    finish(first)
+    second = prepare_again(store, monkeypatch, {**FILESETS, "WW_2018": WW})
+    assert [job["datasets"] for job in second["jobs"]] == [["WW_2018"]]
+    assert sorted(second["reused"]) == ["DY_2018", "TT_2018"]
+    assert second["reused"]["TT_2018"]["preparation"] == first["preparation"]
+    # every output of the datasets, new and taken over
+    assert sorted(second["outputs"]) == sorted([j["output_file"] for j in first["jobs"]] + [second["jobs"][0]["output_file"]])
+    # the next preparation finds them through the second one too
+    finish(second)
+    third = prepare_again(store, monkeypatch, {**FILESETS, "WW_2018": WW})
+    assert third["jobs"] == [] and sorted(third["reused"]) == ["DY_2018", "TT_2018", "WW_2018"]
+
+
+def test_a_changed_dataset_gets_jobs_again(store, monkeypatch):
+    _, first = prepare()
+    finish(first)
+    changed = {**FILESETS, "DY_2018": {**FILESETS["DY_2018"], "files": ["DY0.root", "DY1.root"]}}
+    second = prepare_again(store, monkeypatch, changed)
+    assert [job["datasets"] for job in second["jobs"]] == [["DY_2018"]]
+    assert sorted(second["reused"]) == ["TT_2018"]
+
+
+def test_a_dataset_with_a_missing_output_gets_jobs_again(store, monkeypatch):
+    _, first = prepare()
+    finish(first, skip=(1,))  # one of the two TT jobs failed
+    second = prepare_again(store, monkeypatch, FILESETS)
+    assert [job["datasets"] for job in second["jobs"]] == [["TT_2018"], ["TT_2018"]]
+    assert sorted(second["reused"]) == ["DY_2018"]
+
+
+def test_reprocess_and_a_changed_setup_make_every_job(store, monkeypatch):
+    _, first = prepare()
+    finish(first)
+    assert len(prepare_again(store, monkeypatch, FILESETS, reprocess=True)["jobs"]) == 3
+    # the cut functions' object hashes change in every process: not a change of setup
+    assert prepare_again(store, monkeypatch, FILESETS, loader={"f_hash": 2})["jobs"] == []
+    (store / "config.py").write_text("changed")
+    assert len(prepare_again(store, monkeypatch, FILESETS, cfg=str(store / "config.py"))["jobs"]) == 3
+
+
+def test_jobs_mixing_datasets_are_never_reused(store, monkeypatch):
+    uniform = {**RUN_OPTIONS, "max-events-per-job": 5000}
+    monkeypatch.setattr(job_tasks, "load_analysis_config", fake_loader(FILESETS, uniform))
+    _, first = prepare()
+    assert [job["datasets"] for job in first["jobs"]] == [["DY_2018", "TT_2018"]]
+    finish(first)
+    assert len(prepare_again(store, monkeypatch, FILESETS, uniform)["jobs"]) == 1
+
+
+def test_the_key_ignores_the_site():
+    a = {"files": ["root://xrootd-cms.infn.it//store/mc/A.root"], "metadata": {"sample": "A"}}
+    b = {"files": ["root://eoscms.cern.ch//eos/cms/store/mc/A.root"], "metadata": {"sample": "A"}}
+    assert job_utils.dataset_key(a, "setup") == job_utils.dataset_key(b, "setup")
+    assert job_utils.dataset_key(a, "setup") != job_utils.dataset_key(a, "other setup")
+
+
+def test_nothing_to_run_completes(store, monkeypatch):
+    """When every dataset is taken from an earlier preparation, RunJobs has no branch."""
+    import luigi
+
+    _, first = prepare()
+    finish(first)
+    prepare_again(store, monkeypatch, FILESETS)
+    law.task.base.BaseRegister._BaseRegister__instance_cache.clear()
+    monkeypatch.setattr(job_tasks.PrepareJobs, "requires", lambda self: [])
+    task = job_tasks.RunJobs(cfg="config.py", version="v1", workflow="local")
+    assert luigi.build([task], local_scheduler=True, log_level="WARNING")

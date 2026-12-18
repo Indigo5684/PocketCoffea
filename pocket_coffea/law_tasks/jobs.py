@@ -5,6 +5,7 @@ tested without it."""
 import contextlib
 import datetime
 import glob
+import hashlib
 import json
 import math
 import os
@@ -220,24 +221,33 @@ def wall_time_lines(limit_s, site=None):
     return lines
 
 
-def write_jobs_record(path, preparation, jobs, resources):
+def write_jobs_record(path, preparation, jobs, resources, dataset_keys=None, reused=None):
     """Write the record RunJobs builds its branches from, atomically: one entry per
-    `PreparedJob`, the preparation id and the jobs' resources."""
+    `PreparedJob`, the preparation id, the jobs' resources, the datasets taken from an
+    earlier preparation (``reused``, see reusable_datasets) and "outputs", every output
+    file of the datasets, new and reused."""
+    dataset_keys = dataset_keys or {}
+    reused = reused or {}
+    entries = [
+        {
+            "index": job.index,
+            "script": job.script,
+            "arguments": list(job.arguments),
+            "input_files": list(job.input_files),
+            "output_file": job.output_file,
+            "chunksize": job.chunksize,
+            "datasets": sorted(job.fileset),
+            "dataset_keys": {d: dataset_keys[d] for d in sorted(job.fileset) if d in dataset_keys},
+        }
+        for job in jobs
+    ]
     record = {
         "preparation": preparation,
         "resources": resources,
-        "jobs": [
-            {
-                "index": job.index,
-                "script": job.script,
-                "arguments": list(job.arguments),
-                "input_files": list(job.input_files),
-                "output_file": job.output_file,
-                "chunksize": job.chunksize,
-                "datasets": sorted(job.fileset),
-            }
-            for job in jobs
-        ],
+        "jobs": entries,
+        "reused": reused,
+        "outputs": [job["output_file"] for job in entries]
+        + [output for dataset in sorted(reused) for output in reused[dataset]["outputs"]],
     }
     partial = f"{path}.{os.getpid()}.tmp"
     with open(partial, "w") as f:
@@ -278,3 +288,89 @@ def copy_proxy(destination):
     with os.fdopen(handle, "wb") as out, open(source, "rb") as src:
         shutil.copyfileobj(src, out)
     os.replace(partial, destination)
+
+
+def logical_file_name(path):
+    """The part of a file's URL from /store/ on, the same at every site; the whole URL
+    when it has none."""
+    index = path.find("/store/")
+    return path[index:] if index >= 0 else path
+
+
+def _without_object_ids(value):
+    """A config.json entry without the `f_hash` and `id` of its cut functions, which come
+    from object identities and change from one process to the next."""
+    if isinstance(value, dict):
+        return {k: _without_object_ids(v) for k, v in value.items() if k not in ("f_hash", "id")}
+    if isinstance(value, list):
+        return [_without_object_ids(v) for v in value]
+    return value
+
+
+def setup_fingerprint(saved_dir, cfg):
+    """A hash of how the datasets are processed, from the files `Configurator.save_config`
+    wrote in ``saved_dir`` (config.json without its datasets, parameters_dump.yaml), the
+    config file ``cfg`` and the workflow's source file. Code kept elsewhere (cut functions
+    in another module, correction files) is not in it."""
+    digest = hashlib.sha256()
+    with open(os.path.join(saved_dir, "config.json")) as f:
+        config = json.load(f)
+    config.pop("datasets", None)
+    digest.update(json.dumps(_without_object_ids(config), sort_keys=True).encode())
+    # their contents only: the dump's path holds the preparation, and the config may move
+    sources = [os.path.join(saved_dir, "parameters_dump.yaml"), cfg]
+    sources.append(config.get("workflow", {}).get("srcfile") or "")
+    for path in sources:
+        digest.update(b"\0")
+        if path and os.path.isfile(path):
+            with open(path, "rb") as f:
+                digest.update(f.read())
+    return digest.hexdigest()
+
+
+def dataset_key(fileset, fingerprint):
+    """The key of one dataset of a fileset ({"files": [...], "metadata": {...}}): a hash of
+    its files' logical names, its metadata and the processing (setup_fingerprint). Two
+    preparations that give a dataset the same key give it the same output."""
+    content = {
+        "files": sorted(logical_file_name(path) for path in fileset["files"]),
+        "metadata": fileset.get("metadata", {}),
+        "setup": fingerprint,
+    }
+    return hashlib.sha256(json.dumps(content, sort_keys=True, default=str).encode()).hexdigest()[:16]
+
+
+def reusable_datasets(preparations_dir, keys, exclude=()):
+    """The datasets of ``keys`` ({dataset: key}) that an earlier preparation already
+    processed with the same key: every job of that preparation holding the dataset holds
+    only it, has the same key and left its output. A job mixing datasets is never reused,
+    as its output holds the other datasets too.
+
+    :return: {dataset: {"key", "preparation", "outputs"}}, from the latest preparation
+        that has it
+    """
+    found = {}
+    records = sorted(glob.glob(os.path.join(preparations_dir, "*", "jobs.json")), reverse=True)
+    for path in records:
+        record = _read_json(path)
+        if record.get("preparation") in exclude:
+            continue
+        by_dataset = {}
+        for job in record.get("jobs", []):
+            for dataset in job.get("datasets", []):
+                by_dataset.setdefault(dataset, []).append(job)
+        for dataset, jobs in by_dataset.items():
+            if dataset in found or dataset not in keys:
+                continue
+            if all(
+                job["datasets"] == [dataset]
+                and job.get("dataset_keys", {}).get(dataset) == keys[dataset]
+                and job_succeeded(job["output_file"])
+                for job in jobs
+            ):
+                found[dataset] = {
+                    "key": keys[dataset],
+                    "preparation": record["preparation"],
+                    "outputs": [job["output_file"] for job in jobs],
+                }
+    return found

@@ -64,6 +64,15 @@ class PrepareJobs(BaseTask):
         ),
     )
 
+    reprocess = luigi.BoolParameter(
+        default=False,
+        significant=False,
+        description=(
+            "Make jobs for every dataset, also those an earlier preparation already processed "
+            "the same way. Default: False"
+        ),
+    )
+
     def requires(self):
         return CreateDatasets.req(self)
 
@@ -117,8 +126,19 @@ class PrepareJobs(BaseTask):
         run_options["jobs-dir"] = str(base)
         run_options["job-name"] = "jobs"
 
+        # Datasets that an earlier preparation already processed the same way are taken
+        # from it: only the others get jobs
+        fingerprint = job_utils.setup_fingerprint(output_dir, self.cfg)
+        keys = {name: job_utils.dataset_key(fileset, fingerprint) for name, fileset in config.filesets.items()}
+        reused = {} if self.reprocess else job_utils.reusable_datasets(
+            os.path.join(directory, "preparations"), keys, exclude=(preparation,)
+        )
+        for name, entry in sorted(reused.items()):
+            logger.info(f"{name}: taken from preparation {entry['preparation']} ({len(entry['outputs'])} outputs)")
+        to_run = {name: fileset for name, fileset in config.filesets.items() if name not in reused}
+
         factory = PrepareOnlyExecutorFactory(run_options, outputdir=str(output_dir))
-        jobs = factory.prepare(config, config.filesets, str(output_dir))
+        jobs = factory.prepare(config, to_run, str(output_dir)) if to_run else []
         if len(jobs) > self.max_jobs:
             shutil.rmtree(base)
             raise ValueError(
@@ -141,7 +161,9 @@ class PrepareJobs(BaseTask):
             "accounting_group": run_options.get("accounting-group"),
             "proxy": getattr(factory, "x509_path", None),
         }
-        job_utils.write_jobs_record(self.output()["jobs"].path, preparation, jobs, resources)
+        # a copy stays with the preparation, for later ones to find what it processed
+        job_utils.write_jobs_record(str(base / JOBS_RECORD), preparation, jobs, resources, keys, reused)
+        job_utils.write_jobs_record(self.output()["jobs"].path, preparation, jobs, resources, keys, reused)
         logger.info(f"Prepared {len(jobs)} jobs in {base}")
 
 

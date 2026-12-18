@@ -133,8 +133,11 @@ def test_a_test_run_is_not_checked(store):
 
 
 def test_an_output_too_large_for_memory_is_refused(store):
-    prepared(store, [("TT_2018", 3000), ("DATA_2018", 500)])
-    with pytest.raises(RuntimeError, match="does not fit in .* partial merges in .*merge_cache"):
+    # more outputs than one batch of merge-outputs (5): the memory limit is passed with
+    # outputs left to merge
+    prepared(store, [("TT_2018", 250)] * 12 + [("DATA_2018", 500)])
+    with pytest.raises(RuntimeError, match="does not fit in .* partial merges under .*merge_cache"):
         merge(max_mem_gb=1e-6).run()
     assert not merge().output()["coffea"].exists()
-    assert list((store / "v1" / "Merge" / "merge_cache").glob("*.coffea"))
+    # under merge_cache (in a directory of their own with newer merge-outputs)
+    assert list((store / "v1" / "Merge" / "merge_cache").rglob("*.coffea"))

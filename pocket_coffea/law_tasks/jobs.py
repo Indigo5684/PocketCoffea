@@ -502,19 +502,22 @@ def merge_job_outputs(paths, cache_dir, max_mem_gb=None):
     error here, which names them."""
     import psutil
 
-    from pocket_coffea.scripts.merge_outputs import merge_group_reduction
+    from pocket_coffea.scripts import merge_outputs
 
     if not max_mem_gb:
         max_mem_gb = psutil.virtual_memory().available / 1024**3
     paths = sorted(paths, key=os.path.getsize, reverse=True)
+    # merge-outputs stops with exit() here, or (in newer versions) raises MergeMemoryExceeded
+    stopped = (SystemExit, *[e for e in [getattr(merge_outputs, "MergeMemoryExceeded", None)] if e])
     try:
-        return merge_group_reduction(paths, cachedir=str(cache_dir), max_mem_gb=max_mem_gb)
-    except SystemExit:
+        return merge_outputs.merge_group_reduction(paths, cachedir=str(cache_dir), max_mem_gb=max_mem_gb)
+    except stopped:
+        fragments = sorted(glob.glob(os.path.join(str(cache_dir), "**", "*.coffea"), recursive=True))
         raise RuntimeError(
             f"The merged output does not fit in {max_mem_gb:.1f} GB of memory: merge-outputs "
-            f"left partial merges in {cache_dir}. Run Merge again with a higher --max-mem-gb, "
-            f"or merge them on a machine with more memory with `merge-outputs {cache_dir}/*.coffea "
-            "-o <output> -cfg <the preparation's configurator.pkl>`."
+            f"left {len(fragments)} partial merges under {cache_dir}. Run Merge again with a higher "
+            "--max-mem-gb, or merge them on a machine with more memory with `merge-outputs "
+            "<the partial merges> -o <output> -cfg <the preparation's configurator.pkl>`."
         ) from None
 
 

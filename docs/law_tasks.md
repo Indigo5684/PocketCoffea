@@ -24,6 +24,7 @@ The following tasks are available in PocketCoffea (`pocket_coffea/law_tasks/task
   - `Runner`: run the analysis on the datasets
   - `PrepareJobs` and `RunJobs`: run the analysis as HTCondor jobs, one law branch per job (see [Batch jobs](#batch-jobs))
   - `Merge`: merge the outputs of `RunJobs` (see [Batch jobs](#batch-jobs))
+  - `HaddSkims`: merge and check the skimmed chunks (see [Batch jobs](#batch-jobs))
   - `Profile`: measure how fast the analysis runs, to size its jobs (see [Batch jobs](#batch-jobs))
   - `Plotter`: create histogram plots from the processed datasets
   - `PlotSystematics`: create histogram plots for systematic shifts
@@ -192,6 +193,15 @@ law run Merge --cfg config.py --version v01 --RunJobs-retries 3
 - A data dataset of which fewer events were read than its metadata's `nevents` (a file skipped as bad) is refused unless `--allow-partial-data`; simulation read in part gets a warning. With `--test`, `--limit-files` or `--limit-chunks` there is no such check.
 - If the merged output does not fit in the memory (`--max-mem-gb`, default the memory available), `merge-outputs` writes it in parts: `Merge` then fails and names them, in `Merge/merge_cache/`.
 - With skims (`save_skimmed_files`), it also writes `skimmed_dataset_definition.json`, as `merge-outputs` does.
+
+With skims, `HaddSkims` then merges the skimmed chunks into larger files, as `hadd-skimmed-files` does, and checks them:
+```bash
+law run HaddSkims --cfg config.py --version v01 --hadd-dir /eos/user/<u>/<user>/skims/v01 --hadd-files 50
+```
+- It runs `hadd-skimmed-files --dry` on `Merge`'s output to group the chunks of each dataset (`--hadd-files` and `--hadd-events` are its `-f` and `-e`), submits one HTCondor job per group (the script's own job, on the node's `python3` and ROOT, as at CERN), waits for them, and checks each merged file: it must open, hold an `Events` tree, and have as many entries as its chunks' skimmed events. Groups that fail the check are submitted again, up to `--hadd-rounds` rounds (default 4); then the task fails and lists them. Merged files that already pass are not submitted again.
+- It writes `skimmed_dataset_definition_hadd.json`, the dataset definition of the merged files, and `hadd.done.json`. After a new `Merge`, it merges again.
+- `--delete-chunks` deletes the chunks once every merged file passed its check, through the file system (EOS's FUSE mount at CERN); chunks it could not delete are listed in `hadd.done.json`.
+- The law run waits for the jobs (`--poll-seconds`, default 60): run it where it can stay, for example in `screen`.
 
 - **The jobs must see `$ANALYSIS_STORE` at the same path** as the node that submits them (AFS or EOS at CERN). Each job runs law in the image of `worker-image`, with `$ANALYSIS_STORE`, `$LAW_CONFIG_FILE` and the `PYTHONPATH` of the submitting session (PocketCoffea's directory first).
 - **Where the jobs cannot see `$ANALYSIS_STORE`** (a site without a shared file system), add `--transfer-files`. The jobs then get their code and job files from HTCondor: PocketCoffea's package and the directory of the config file (or the directories of `--bundle-dirs`) are sent as tarballs, with only the files tracked by git if the directory is a git checkout, together with the job files of the preparation, and each job writes its output beside it, from where HTCondor brings it back to the output directory of the preparation (or the EOS directory of the run options, which the submitting node must then see mounted). A tarball is made again only when its files change. A directory over 200 MB is refused: keep outputs and datasets out of it. The datasets are still read over XRootD. This mode was tested offline only, not yet at a site without a shared file system.

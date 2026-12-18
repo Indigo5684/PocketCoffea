@@ -612,3 +612,126 @@ def job_size_suggestion(measures, target_hours, memory_margin=MEMORY_MARGIN):
         memory = math.ceil(max(peaks) * memory_margin / MEMORY_QUANTUM_MB) * MEMORY_QUANTUM_MB
         suggestion["mem-per-worker"] = f"{memory}MB"
     return suggestion
+
+
+# Merging the skimmed chunks (HaddSkims)
+
+HADD_RECORD = "hadd.done.json"
+HADD_DEFINITION = "skimmed_dataset_definition_hadd.json"
+
+
+def hadd_groups(hadd_json):
+    """The groups of hadd-skimmed-files' hadd.json: [{"dataset", "output", "inputs",
+    "expected"}], expected the sum of the inputs' skimmed events."""
+    groups = []
+    for dataset, conf in sorted(hadd_json.items()):
+        for output, inputs in conf["files"].items():
+            groups.append({
+                "dataset": dataset,
+                "output": output,
+                "inputs": list(inputs),
+                "expected": conf.get("nevents_per_outfile", {}).get(output),
+            })
+    return groups
+
+
+def check_hadd_output(group):
+    """(status, message) of a group's output: hadd-skimmed-files' own check (exists, an
+    Events tree, the expected entries; with uproot where ROOT is missing)."""
+    from pocket_coffea.scripts.hadd_skimmed_files import _check_output_file
+
+    _, status, message, _ = _check_output_file((group["output"], group["expected"], False))
+    return status, message
+
+
+def write_hadd_round(work_dir, groups, number, flavour, batch_name):
+    """The submit file of one round of hadd jobs, for ``groups`` only, and the hadd.json
+    subset it reads: hadd-skimmed-files' per-group job (do_hadd_job_splitbyfile.py,
+    written by its --dry), with held jobs removed. Returns the submit file's path."""
+    subset = {}
+    for group in groups:
+        entry = subset.setdefault(group["dataset"], {"files": {}, "nevents_per_outfile": {}})
+        entry["files"][group["output"]] = group["inputs"]
+        entry["nevents_per_outfile"][group["output"]] = group["expected"]
+    name = f"round_{number}"
+    with open(os.path.join(work_dir, f"{name}.json"), "w") as f:
+        json.dump(subset, f, indent=1)
+    logs = os.path.join(work_dir, "condor")
+    os.makedirs(logs, exist_ok=True)
+    lines = [
+        ("Executable", "do_hadd_job_splitbyfile.py"),
+        ("Universe", "vanilla"),
+        ("Error", f"{logs}/{name}_$(ClusterId).$(ProcId).err"),
+        ("Output", f"{logs}/{name}_$(ClusterId).$(ProcId).out"),
+        ("Log", f"{logs}/{name}_$(ClusterId).log"),
+        ("MY.SendCredential", "True"),
+        ("+JobFlavour", f'"{flavour}"'),
+        ("JobBatchName", f'"{batch_name}"'),
+        ("arguments", f"$(dataset) $(group) {name}.json"),
+        ("should_transfer_files", "YES"),
+        ("when_to_transfer_output", "ON_EXIT"),
+        ("transfer_input_files", f"{work_dir}/do_hadd_job_splitbyfile.py, {work_dir}/{name}.json"),
+        # a held job leaves the queue: its group is checked and submitted again
+        ("periodic_remove", "(JobStatus == 5)"),
+    ]
+    path = os.path.join(work_dir, f"{name}.sub")
+    with open(path, "w") as f:
+        f.writelines(f"{key} = {value}\n" for key, value in lines)
+        f.write("queue dataset, group from (\n")
+        f.writelines(f"{group['dataset']} {group['output']}\n" for group in groups)
+        f.write(")\n")
+    return path
+
+
+def submit_condor(submit_file, cwd):
+    """condor_submit ``submit_file`` from ``cwd``; returns the cluster id."""
+    result = subprocess.run(
+        ["condor_submit", "-terse", os.path.basename(submit_file)],
+        cwd=cwd, capture_output=True, text=True, timeout=600,
+    )
+    if result.returncode != 0:
+        raise RuntimeError(f"condor_submit {submit_file} failed: {result.stderr.strip()}")
+    return result.stdout.split(".")[0].strip()
+
+
+def jobs_left(cluster):
+    """How many jobs of ``cluster`` HTCondor still lists, or a string saying why the queue
+    could not be read."""
+    try:
+        result = subprocess.run(
+            ["condor_q", str(cluster), "-af", "ProcId"], capture_output=True, text=True, timeout=120
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return f"condor_q failed: {error}"
+    if result.returncode != 0:
+        return f"condor_q failed: {result.stderr.strip() or result.returncode}"
+    return len([line for line in result.stdout.splitlines() if line.strip()])
+
+
+def local_path_of(url):
+    """A root://host//path URL as the path of the FUSE mount (/path); other paths as given."""
+    if url.startswith("root://"):
+        rest = url[len("root://"):]
+        slash = rest.find("/")
+        if slash != -1:
+            return rest[slash + 1:]
+    return url
+
+
+def delete_chunks(groups):
+    """Delete the skimmed chunks that ``groups`` merged, through the file system (EOS's
+    FUSE mount at CERN). Returns the chunks that could not be deleted."""
+    outputs = {local_path_of(group["output"]) for group in groups}
+    left = []
+    for group in groups:
+        for chunk in group["inputs"]:
+            path = local_path_of(chunk)
+            if path in outputs:
+                raise RuntimeError(f"{chunk} is both a chunk and a merged output: nothing deleted after it.")
+            try:
+                os.remove(path)
+            except FileNotFoundError:
+                pass
+            except OSError:
+                left.append(chunk)
+    return left

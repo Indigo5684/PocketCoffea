@@ -11,6 +11,8 @@ import json
 import os
 import shutil
 import socket
+import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -679,3 +681,152 @@ class Profile(BaseTask):
             with open(scratch / self.output().basename, "w") as f:
                 json.dump(report, f, indent=1)
         logger.info(f"Suggested run options for jobs of {self.target_hours} h: {json.dumps(suggestion)}")
+
+
+@luigi.util.inherits(baseconfig, runnerconfig)
+class HaddSkims(BaseTask):
+    """Merge the skimmed chunks of the jobs into larger files, as hadd-skimmed-files does,
+    and check them: its --dry groups the chunks of each dataset (from Merge's output) and
+    writes the per-group job; HaddSkims submits a job per group to HTCondor, waits for
+    them, checks each output (an Events tree with the expected entries), submits the
+    failed groups again for up to --hadd-rounds rounds, and writes the skimmed dataset
+    definition. The jobs run on the node's own python3 and ROOT, as hadd-skimmed-files'
+    jobs do: at CERN.
+
+    It is complete while what it merged is Merge's last output."""
+
+    executor = executor_parameter()
+    hadd_dir = luigi.Parameter(
+        default=law.NO_STR,
+        description="Where the merged files go (an EOS path at CERN). Default: <store>/<version>/HaddSkims/files",
+    )
+    hadd_files = luigi.OptionalIntParameter(
+        default=None, description="At most this many chunks per merged file (hadd-skimmed-files -f)"
+    )
+    hadd_events = luigi.OptionalIntParameter(
+        default=None, description="At most this many events per merged file (hadd-skimmed-files -e)"
+    )
+    hadd_rounds = luigi.IntParameter(
+        default=4, significant=False, description="Rounds of submission before failing. Default: 4"
+    )
+    hadd_flavour = luigi.Parameter(
+        default="espresso", significant=False, description="+JobFlavour of the hadd jobs. Default: espresso"
+    )
+    poll_seconds = luigi.FloatParameter(
+        default=60.0, significant=False, description="Seconds between two looks at the queue. Default: 60"
+    )
+    delete_chunks = luigi.BoolParameter(
+        default=False,
+        significant=False,
+        description=(
+            "Delete the chunks once every merged file passed its check (through the file "
+            "system: EOS's FUSE mount at CERN). Default: False"
+        ),
+    )
+
+    def requires(self):
+        return Merge.req(self)
+
+    def store_parts(self):
+        if self.test:
+            return super().store_parts() + ("test",)
+        return super().store_parts()
+
+    def output(self):
+        return {
+            "definition": self.local_file_target(job_utils.HADD_DEFINITION),
+            "record": self.local_file_target(job_utils.HADD_RECORD),
+        }
+
+    def merge_record(self):
+        return self.requires().output()["merge"].load(formatter="json")
+
+    def complete(self):
+        if not super().complete():
+            return False
+        merge = self.requires().output()["merge"]
+        if not merge.exists():
+            return False
+        recorded = self.output()["record"].load(formatter="json")
+        return recorded["merge_id"] == merge.load(formatter="json")["id"]
+
+    def target_dir(self):
+        return str(self.local_path("files")) if self.hadd_dir == law.NO_STR else self.hadd_dir
+
+    def run(self):
+        directory = self.local_path()
+        directory.mkdir(parents=True, exist_ok=True)
+        with job_utils.directory_lock(str(directory), self.task_family):
+            merge_id = self.merge_record()["id"]
+            work = directory / f"work-{merge_id}"
+            work.mkdir(exist_ok=True)
+            groups = self.plan(work)
+            self.merge_groups(work, groups)
+            left = job_utils.delete_chunks(groups) if self.delete_chunks else []
+            with self.scratch_output() as scratch:
+                shutil.copy(work / job_utils.HADD_DEFINITION, scratch / job_utils.HADD_DEFINITION)
+                with open(scratch / job_utils.HADD_RECORD, "w") as f:
+                    json.dump({"merge_id": merge_id, "groups": groups, "chunks_left": left}, f, indent=1)
+        if left:
+            logger.warning(f"{len(left)} chunks could not be deleted, e.g. {left[0]}")
+
+    def plan(self, work):
+        """hadd-skimmed-files --dry in ``work``: hadd.json, the job script and the dataset
+        definition."""
+        command = [
+            sys.executable, "-m", "pocket_coffea.scripts.hadd_skimmed_files",
+            "-fl", self.requires().output()["coffea"].path, "-o", self.target_dir(), "--dry",
+        ]
+        if self.hadd_files:
+            command += ["-f", str(self.hadd_files)]
+        if self.hadd_events:
+            command += ["-e", str(self.hadd_events)]
+        result = subprocess.run(command, cwd=work, capture_output=True, text=True)
+        if result.returncode != 0 or not (work / "hadd.json").exists():
+            raise RuntimeError(f"hadd-skimmed-files --dry failed:\n{result.stdout}{result.stderr}")
+        with open(work / "hadd.json") as f:
+            groups = job_utils.hadd_groups(json.load(f))
+        if not groups:
+            raise RuntimeError("Merge's output lists no skimmed chunks: does the config save skims?")
+        return groups
+
+    def merge_groups(self, work, groups):
+        """Submit the groups whose output does not pass its check, wait, check again, for up
+        to --hadd-rounds rounds."""
+        # the jobs' script does not make the directories of its outputs
+        for output_dir in sorted({os.path.dirname(job_utils.local_path_of(g["output"])) for g in groups}):
+            os.makedirs(output_dir, exist_ok=True)
+        for number in range(1, self.hadd_rounds + 1):
+            failing = self.failing(groups)
+            if not failing:
+                return
+            logger.info(f"Round {number}: {len(failing)} of {len(groups)} groups to merge")
+            submit_file = job_utils.write_hadd_round(
+                str(work), failing, number, self.hadd_flavour, f"hadd-{self.version}"
+            )
+            cluster = job_utils.submit_condor(submit_file, str(work))
+            self.wait(cluster)
+        failing = self.failing(groups)
+        if failing:
+            lines = "\n  ".join(f"{group['output']}: {group['why']}" for group in failing[:20])
+            raise RuntimeError(
+                f"{len(failing)} merged files still fail their check after {self.hadd_rounds} "
+                f"rounds (logs in {work}/condor):\n  {lines}"
+            )
+
+    def failing(self, groups):
+        failing = []
+        for group in groups:
+            status, message = job_utils.check_hadd_output(group)
+            if status != "ok":
+                failing.append({**group, "why": f"{status}, {message}"})
+        return failing
+
+    def wait(self, cluster):
+        while True:
+            left = job_utils.jobs_left(cluster)
+            if isinstance(left, str):
+                raise RuntimeError(f"Cannot follow the hadd jobs of cluster {cluster}: {left}")
+            if left == 0:
+                return
+            time.sleep(self.poll_seconds)

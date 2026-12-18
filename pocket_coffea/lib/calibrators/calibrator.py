@@ -3,6 +3,7 @@ import inspect
 import awkward as ak
 from abc import ABC, ABCMeta, abstractmethod
 from typing import List, Dict, ClassVar
+from pocket_coffea.lib.class_registry import register_class
 
 class CalibratorRegistry(ABCMeta):
     calibrator_classes = {}
@@ -21,10 +22,8 @@ class CalibratorRegistry(ABCMeta):
                     # cloudpickle is used.
                     return cls
                 cal_name = clsdict["name"]
-                if cal_name not in metacls.calibrator_classes:
-                    metacls.calibrator_classes[cal_name] = cls
-                else:
-                    raise ValueError(f"Calibrator with name {cal_name} already registered. Please use a different name.")
+                # The same file loaded again replaces its classes; another class raises.
+                register_class(metacls.calibrator_classes, cal_name, cls, "Calibrator", [__file__])
         return cls
      
 

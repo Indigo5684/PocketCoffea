@@ -103,6 +103,8 @@ class ColumnsManager:
                     self.output[category][variation][
                         f"{outarray.collection}_N"
                     ] = column_accumulator(ak.to_numpy(N, allow_missing=False))
+                # Flatten the collection once, not once per column
+                flat = ak.flatten(data) if data.ndim > 1 and outarray.flatten else None
                 # looping on the columns
                 for col in outarray.columns:
                     if data.ndim > 1 and not outarray.flatten:
@@ -113,22 +115,9 @@ class ColumnsManager:
                             raise Exception(
                                 f"Trying to export a multidimensional column {col} without flattening it! Please check your configuration"
                             )
-                    if data.ndim > 1 and outarray.flatten:
-                        if outarray.fill_none:
-                            out = ak.fill_none(
-                                ak.flatten(data[col]),
-                                outarray.fill_value,
-                            )
-                        else:
-                            out = ak.flatten(data[col])
-                    else:
-                        if outarray.fill_none:
-                            out = ak.fill_none(
-                                data[col],
-                                outarray.fill_value,
-                            )
-                        else:
-                            out = data[col]
+                    out = data[col] if flat is None else flat[col]
+                    if outarray.fill_none:
+                        out = ak.fill_none(out, outarray.fill_value)
 
                     self.output[category][variation][
                         f"{outarray.collection}_{col}"

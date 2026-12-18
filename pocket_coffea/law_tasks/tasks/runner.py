@@ -53,13 +53,16 @@ class Runner(BaseTask):
         }
 
     def run(self):
-        # create output folder if it does not exist
+        # every output is written in a scratch directory and moved into place at the end:
+        # a run that fails half-way leaves none of them, so it is not taken as complete
         output = self.output()["coffea"]
-        output.parent.touch()
+        with self.scratch_output(output.parent.path) as scratch:
+            self.run_in(scratch, os.path.join(scratch, output.basename))
 
+    def run_in(self, output_dir, coffea_output):
         # load analysis configuration
         self.config, run_options = load_analysis_config(
-            self.cfg, output_dir=self.local_path()
+            self.cfg, output_dir=str(output_dir)
         )
         run_options, self.config = load_run_options(
             run_options=run_options,
@@ -75,13 +78,13 @@ class Runner(BaseTask):
         if self.skip_bad_files is not None:
             run_options["skip-bad-files"] = self.skip_bad_files
 
-        executor = get_executor(self.executor, run_options, output.parent.path)
+        executor = get_executor(self.executor, run_options, str(output_dir))
 
         process_datasets(
             coffea_executor=executor,
             config=self.config,
             run_options=run_options,
             processor_instance=self.config.processor_instance,
-            output_path=output.path,
+            output_path=coffea_output,
             process_separately=self.process_separately,
         )

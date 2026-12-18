@@ -1,4 +1,7 @@
+import contextlib
 import os
+import shutil
+import tempfile
 from pathlib import Path
 
 import law
@@ -88,6 +91,28 @@ class BaseTask(law.Task):
         :rtype: str
         """
         return law.wlcg.WLCGDirectoryTarget(self.wlcg_path(*path), **kwargs)
+
+    @contextlib.contextmanager
+    def scratch_output(self, directory=None):
+        """Write a task's outputs in a new scratch directory beside ``directory`` (default:
+        the task's local_path), and move them into it only when the block succeeds. A task
+        that fails half-way then leaves no output that looks complete, and runs again.
+
+        :yield: the scratch directory, as a Path
+        """
+        directory = Path(directory or self.local_path())
+        directory.parent.mkdir(parents=True, exist_ok=True)
+        scratch = Path(tempfile.mkdtemp(prefix=f".{directory.name}.", suffix=".tmp", dir=directory.parent))
+        try:
+            yield scratch
+            directory.mkdir(exist_ok=True)
+            for item in scratch.iterdir():
+                target = directory / item.name
+                if target.is_dir() and not target.is_symlink():
+                    shutil.rmtree(target)
+                os.replace(item, target)
+        finally:
+            shutil.rmtree(scratch, ignore_errors=True)
 
     def store_parts(self) -> tuple[str]:
         """Tuple of parts that get added to the store path (local/wlcg).

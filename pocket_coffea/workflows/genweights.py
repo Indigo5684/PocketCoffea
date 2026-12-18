@@ -4,7 +4,7 @@ import copy
 
 from .base import BaseProcessorABC
 from ..utils.configurator import Configurator
-from ..utils.metadata import resolve_chunk_metadata
+from ..utils.metadata import resolve_chunk_metadata, to_bool
 
 
 class genWeightsProcessor(BaseProcessorABC):
@@ -19,7 +19,7 @@ class genWeightsProcessor(BaseProcessorABC):
         self._dataset = self.events_metadata["dataset"]
         self._sample = self.events_metadata["sample"]
         self._year = self.events_metadata["year"]
-        self._isMC = self.events_metadata["isMC"] == "True"
+        self._isMC = to_bool(self.events_metadata["isMC"])
         if self._isMC:
             self._xsec = self.events_metadata["xsec"]
 

@@ -25,6 +25,9 @@ def merged(tmp_path, monkeypatch):
     """Merge's output of a skimming run: two datasets of skimmed chunks."""
     law.task.base.BaseRegister._BaseRegister__instance_cache.clear()
     monkeypatch.setenv("ANALYSIS_STORE", str(tmp_path / "store"))
+    # the tasks hash the config file (law_tasks.sources): one, in the working directory
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "config.py").write_text("cfg = None\n")
     chunks = {"TT_2018": [(f"{tmp_path}/skims/TT_2018/chunk_{i}.root", 10 + i) for i in range(3)],
               "DATA_2018": [(f"{tmp_path}/skims/DATA_2018/chunk_0.root", 7)]}
     for files in chunks.values():

@@ -21,6 +21,9 @@ class FakePlotManager:
 def runner_outputs(tmp_path, monkeypatch):
     law.task.base.BaseRegister._BaseRegister__instance_cache.clear()
     monkeypatch.setenv("ANALYSIS_STORE", str(tmp_path / "store"))
+    # the tasks hash the config file (law_tasks.sources): one, in the working directory
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "config.py").write_text("cfg = None\n")
     manager = FakePlotManager()
     monkeypatch.setattr(plotting.PlotterBase, "setup_plot_manager", lambda self: manager)
     outputs = plotting.Runner(cfg="config.py", version="v1").output()

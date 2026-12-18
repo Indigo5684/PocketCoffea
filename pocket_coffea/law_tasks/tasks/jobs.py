@@ -23,6 +23,7 @@ import luigi
 import pocket_coffea
 from pocket_coffea.executors.executors_manual_jobs import PrepareOnlyExecutorFactory
 from pocket_coffea.law_tasks import jobs as job_utils
+from pocket_coffea.law_tasks import sources
 from pocket_coffea.law_tasks.configuration.general import baseconfig, runnerconfig
 from pocket_coffea.law_tasks.tasks.base import BaseTask
 from pocket_coffea.law_tasks.tasks.datasets import CreateDatasets
@@ -92,6 +93,14 @@ class PrepareJobs(BaseTask):
     def law_directory(self):
         """Where RunJobs keeps law's submission records and the jobs' logs."""
         return self.local_path("law")
+
+    def complete(self):
+        # A changed configuration is prepared again; the datasets it processes the same
+        # way are then taken from this preparation (their dataset keys do not change)
+        if not super().complete():
+            return False
+        recorded = self.output()["jobs"].load(formatter="json").get("sources")
+        return recorded == sources.sources_hash(self.cfg)
 
     def run(self):
         directory = self.local_path()
@@ -168,8 +177,11 @@ class PrepareJobs(BaseTask):
             "eos_prefix": run_options.get("eos-prefix"),
         }
         # a copy stays with the preparation, for later ones to find what it processed
-        job_utils.write_jobs_record(str(base / JOBS_RECORD), preparation, jobs, resources, keys, reused)
-        job_utils.write_jobs_record(self.output()["jobs"].path, preparation, jobs, resources, keys, reused)
+        configuration = sources.sources_hash(self.cfg)
+        job_utils.write_jobs_record(str(base / JOBS_RECORD), preparation, jobs, resources, keys, reused, configuration)
+        job_utils.write_jobs_record(
+            self.output()["jobs"].path, preparation, jobs, resources, keys, reused, configuration
+        )
         logger.info(f"Prepared {len(jobs)} jobs in {base}")
 
 
@@ -245,7 +257,9 @@ class RunJobs(BaseTask, law.htcondor.HTCondorWorkflow, law.LocalWorkflow):
     def workflow_condition(self):
         if self.transferred_dir():  # a worker that does not see the store
             return os.path.exists(os.path.join(self.transferred_dir(), JOBS_RECORD))
-        return self.prepare_jobs_task().complete()
+        # the jobs as prepared: a job that runs while the config is edited still finds its
+        # branch (it refuses to run if the jobs were prepared again since)
+        return self.prepare_jobs_task().output()["jobs"].exists()
 
     @workflow_condition.create_branch_map
     def create_branch_map(self):
@@ -627,6 +641,9 @@ class Profile(BaseTask):
 
     def requires(self):
         return CreateDatasets.req(self)
+
+    def store_parts(self):
+        return super().store_parts() + (self.sources_part(),)
 
     def output(self):
         name = job_utils.PROFILE_REPORT

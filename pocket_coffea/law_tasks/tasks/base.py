@@ -7,7 +7,7 @@ from pathlib import Path
 import law
 import luigi
 
-from pocket_coffea.law_tasks import refusals
+from pocket_coffea.law_tasks import refusals, sources
 
 law.contrib.load("wlcg")
 # a task's refusal before anything runs is logged as its message, not a traceback
@@ -117,6 +117,12 @@ class BaseTask(law.Task):
                 os.replace(item, target)
         finally:
             shutil.rmtree(scratch, ignore_errors=True)
+
+    def sources_part(self) -> str:
+        """The part of the store path that changes with the configuration (--cfg): the
+        config file, the modules it imports from its directory, its parameter files and
+        the PocketCoffea version (law_tasks.sources). A change makes a new directory."""
+        return f"src-{sources.sources_hash(self.cfg)}"
 
     def store_parts(self) -> tuple[str]:
         """Tuple of parts that get added to the store path (local/wlcg).

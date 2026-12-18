@@ -34,6 +34,9 @@ class StandInConfigurator:
 def store(tmp_path, monkeypatch):
     law.task.base.BaseRegister._BaseRegister__instance_cache.clear()
     monkeypatch.setenv("ANALYSIS_STORE", str(tmp_path / "store"))
+    # the tasks hash the config file (law_tasks.sources): one, in the working directory
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "config.py").write_text("cfg = None\n")
     return tmp_path / "store"
 
 

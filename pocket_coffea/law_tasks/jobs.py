@@ -222,7 +222,7 @@ def wall_time_lines(limit_s, site=None):
     return lines
 
 
-def write_jobs_record(path, preparation, jobs, resources, dataset_keys=None, reused=None):
+def write_jobs_record(path, preparation, jobs, resources, dataset_keys=None, reused=None, sources=None):
     """Write the record RunJobs builds its branches from, atomically: one entry per
     `PreparedJob`, the preparation id, the jobs' resources, the datasets taken from an
     earlier preparation (``reused``, see reusable_datasets) and "outputs", every output
@@ -244,6 +244,7 @@ def write_jobs_record(path, preparation, jobs, resources, dataset_keys=None, reu
     ]
     record = {
         "preparation": preparation,
+        "sources": sources,
         "resources": resources,
         "jobs": entries,
         "reused": reused,

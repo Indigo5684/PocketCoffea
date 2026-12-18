@@ -22,6 +22,7 @@ class DatacardProducer(BaseTask):
 
     def store_parts(self) -> tuple[str]:
         return super().store_parts() + (
+            self.sources_part(),
             self.variable,
             "+".join(self.years),
             self.category,

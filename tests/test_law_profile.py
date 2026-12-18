@@ -23,6 +23,9 @@ MEASURED = {"TT_2018": (2000, 10.0), "TT_2017": (2000, 20.0), "DY_2018": (2000, 
 def profiled(tmp_path, monkeypatch):
     law.task.base.BaseRegister._BaseRegister__instance_cache.clear()
     monkeypatch.setenv("ANALYSIS_STORE", str(tmp_path / "store"))
+    # the tasks hash the config file (law_tasks.sources): one, in the working directory
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "config.py").write_text("cfg = None\n")
     monkeypatch.setattr(job_tasks, "load_analysis_config", fake_loader(FILESETS, {"chunksize": 1000}))
     monkeypatch.setattr(FakeConfig, "filter_dataset", lambda self, n: self.filesets.update(
         {k: {**v, "files": v["files"][:n]} for k, v in self.filesets.items()}))

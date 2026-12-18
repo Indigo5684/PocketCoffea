@@ -42,6 +42,9 @@ def store(tmp_path, monkeypatch):
     # law reuses a task made with the same parameters, with the branch map it read
     law.task.base.BaseRegister._BaseRegister__instance_cache.clear()
     monkeypatch.setenv("ANALYSIS_STORE", str(tmp_path / "store"))
+    # the tasks hash the config file (law_tasks.sources): one, in the working directory
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "config.py").write_text("cfg = None\n")
     monkeypatch.setattr(job_tasks, "load_analysis_config", fake_loader(FILESETS, RUN_OPTIONS))
     return tmp_path / "store"
 

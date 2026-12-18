@@ -33,9 +33,11 @@ class Runner(BaseTask):
         return CreateDatasets.req(self)
 
     def store_parts(self) -> tuple[str]:
+        # a changed configuration is processed again, beside the earlier output
+        parts = super().store_parts() + (self.sources_part(),)
         if self.test:
-            return super().store_parts() + ("test",)
-        return super().store_parts()
+            return parts + ("test",)
+        return parts
 
     @property
     def skip_output_removal(self) -> bool:

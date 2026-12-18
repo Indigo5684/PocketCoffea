@@ -1,6 +1,7 @@
 """Law tasks write their outputs in a scratch directory and move them into place only when
 they succeed (offline: the processing is replaced)."""
 import types
+from pathlib import Path
 
 import pytest
 
@@ -12,6 +13,9 @@ from pocket_coffea.law_tasks.tasks import runner as runner_task  # noqa: E402
 @pytest.fixture
 def runner(tmp_path, monkeypatch):
     monkeypatch.setenv("ANALYSIS_STORE", str(tmp_path / "store"))
+    # the tasks hash the config file (law_tasks.sources): one, in the working directory
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "config.py").write_text("cfg = None\n")
     law.task.base.BaseRegister._BaseRegister__instance_cache.clear()
 
     def load_analysis_config(cfg, output_dir):
@@ -35,7 +39,7 @@ def test_a_failed_run_leaves_no_output(runner, monkeypatch, tmp_path):
     monkeypatch.setattr(runner_task, "process_datasets", process_datasets)
     with pytest.raises(RuntimeError, match="the processing failed"):
         runner.run()
-    directory = tmp_path / "store" / "v1" / "Runner"
+    directory = Path(runner.output()["coffea"].parent.path)  # .../Runner/src-<hash>
     assert not any(target.exists() for target in runner.output().values())
     assert not runner.complete()
     assert list(directory.parent.iterdir()) == []  # no output directory, no scratch left

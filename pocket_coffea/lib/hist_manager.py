@@ -797,6 +797,9 @@ class HistManager:
         entry. A per-object weight (a custom weight with the layout of the collection) is
         flattened and taken from the entry itself.
         '''
+        if isinstance(weight, np.ndarray) and weight.ndim == 1:
+            # The weights of the WeightsManager: plain numpy, no need to go through awkward
+            return weight[entries_event]
         if weight.ndim > 1:
             return ak.to_numpy(ak.flatten(weight)[entries], allow_missing=False)
         return ak.to_numpy(weight[entries_event], allow_missing=False)

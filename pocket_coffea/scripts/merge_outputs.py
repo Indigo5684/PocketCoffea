@@ -9,6 +9,7 @@ import cloudpickle
 import yaml
 from pocket_coffea.utils.filter_output import compare_dict_types, get_datasets_in_output, remove_datasets_from_output
 from pocket_coffea.utils.skim import save_skimed_dataset_definition
+from pocket_coffea.utils.processed_events import compare_processed_events, report_processed_events, MissingEventsError
 from itertools import islice
 from functools import reduce
 import pickle
@@ -314,6 +315,12 @@ def merge_outputs(inputfiles, outputfile, jobs_config=None, force=False, replace
         with open(cloudpickle_config, 'rb') as f:
             configurator = cloudpickle.load(f)
 
+        # The datasets of every job, but those of the excluded samples, must be processed in full
+        datasets_expected = {name: dataset for job in job_config['jobs_list'].values()
+                             for name, dataset in (job.get("filesets") or {}).items()
+                             if dataset["metadata"]["sample"] not in set(exclude_samples or ())}
+        event_problems = {}
+
         if split_by_category:
             output_file_bunches = list(output_files_by_category.values())
             suffs = list(output_files_by_category.keys())
@@ -360,11 +367,19 @@ def merge_outputs(inputfiles, outputfile, jobs_config=None, force=False, replace
             # Save the output            
             print(f"[green]Saving output to {thisoutputfile}...[/]")
             save(total_output, thisoutputfile)
+            # Every category group holds the cutflow of all the events
+            event_problems.update({problem[0]: problem for problem in compare_processed_events(total_output, datasets_expected)})
 
             del total_output
 
         print(f"[green]Done![/]")
         print(f"Now make plots with [yellow]make-plots -inp {job_config['output_dir']}[/]")
+        error = report_processed_events(
+            list(event_problems.values()), tolerated=True if skip_check else skip_initial_events_check_datasets,
+            hint="The merged output is saved. Check the jobs' logs for skipped chunks ('Failed processing file'); "
+                 "pass the datasets with --skip-initial-events-check if this is expected.")
+        if error:
+            raise MissingEventsError(error)
 
 @click.command()
 @click.argument(

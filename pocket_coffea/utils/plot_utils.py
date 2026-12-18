@@ -1238,7 +1238,8 @@ class Shape:
                             print("WARNING: The range for blinding region is not correct:", blind_hname, blind_range)
                         continue
                     hist_edges = np.array(self.style.opts_axes["xedges"])
-                    bins_to_zero = (hist_edges[:-1] >= blind_range[0]) & (hist_edges[:-1] < blind_range[1])
+                    # every bin that overlaps the range, also when a limit is not a bin edge
+                    bins_to_zero = (hist_edges[1:] > blind_range[0]) & (hist_edges[:-1] < blind_range[1])
                     hist[bins_to_zero] = 0
         return hist
 

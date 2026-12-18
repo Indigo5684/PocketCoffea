@@ -24,6 +24,7 @@ The following tasks are available in PocketCoffea (`pocket_coffea/law_tasks/task
   - `Runner`: run the analysis on the datasets
   - `PrepareJobs` and `RunJobs`: run the analysis as HTCondor jobs, one law branch per job (see [Batch jobs](#batch-jobs))
   - `Merge`: merge the outputs of `RunJobs` (see [Batch jobs](#batch-jobs))
+  - `Profile`: measure how fast the analysis runs, to size its jobs (see [Batch jobs](#batch-jobs))
   - `Plotter`: create histogram plots from the processed datasets
   - `PlotSystematics`: create histogram plots for systematic shifts
   - `DatacardProducer`: create datacards and shapes files for statistical analysis with [combine](https://cms-analysis.github.io/HiggsAnalysis-CombinedLimit/latest/)
@@ -204,6 +205,13 @@ law run Merge --cfg config.py --version v01 --RunJobs-retries 3
 - If the jobs need a grid proxy, `RunJobs` copies it to `$HOME` before submitting, where the jobs read it.
 - Each job's output and error go to `law/logs/job_<cluster>.<process>.out`, beside HTCondor's event log. Add `--transfer-logs` to also get law's own log of each job.
 - `split-by-category` is not supported: a job would write one output per category.
+
+To size the jobs, `Profile` measures how fast the analysis runs: it processes one file of each dataset here (at most `--profile-chunks`, default 2, chunks of the jobs' `chunksize`), on one core with the iterative executor, and times each dataset, with the peak memory of the process:
+```bash
+law run Profile --cfg config.py --version v01 --target-hours 1.5
+law run Profile --cfg config.py --version v01 --samples TTToSemiLeptonic,DATA_SingleMuon
+```
+`profile.json` (or `profile-<samples>.json`) holds the events read, seconds and peak memory of each dataset, and a suggestion: `max-events-per-job` per sample (from its slowest dataset; `default` the slowest sample) for jobs of `--target-hours` (default 1.75), and `mem-per-worker` (the largest peak times 1.5, rounded up to 128 MB). Nothing in the config changes: copy the values into its `run_options` if they suit. The rate depends on the machine (a busy login node is slower than a batch node) and the first dataset also pays the setup of the processing (loading corrections), so it looks slower than it is.
 
 ## File Transfer to WLCG
 

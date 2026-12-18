@@ -545,3 +545,70 @@ def merge_id(paths):
         stat = os.stat(path)
         digest.update(f"{path}\0{stat.st_size}\0{stat.st_mtime_ns}\n".encode())
     return digest.hexdigest()[:16]
+
+
+# Measuring how fast a configuration runs (Profile)
+
+PROFILE_REPORT = "profile.json"
+# The memory request over the largest peak measured: a profile reads a few chunks of one
+# file, a job many chunks of many files. A judgment, not a measurement: compare with the
+# jobs' own peaks (HTCondor's MemoryUsage) afterwards
+MEMORY_MARGIN = 1.5
+# HTCondor's quantum of RequestMemory, in MB
+MEMORY_QUANTUM_MB = 128
+
+
+def reset_peak_memory():
+    """Reset this process's peak resident memory (Linux: /proc/self/clear_refs), so the
+    next peak_memory_mb() is the peak since now. False where it cannot be reset."""
+    try:
+        with open("/proc/self/clear_refs", "w") as f:
+            f.write("5")
+        return True
+    except OSError:
+        return False
+
+
+def peak_memory_mb():
+    """This process's peak resident memory in MB (VmHWM), or None where unknown."""
+    try:
+        with open("/proc/self/status") as f:
+            for line in f:
+                if line.startswith("VmHWM:"):
+                    return int(line.split()[1]) / 1024
+    except OSError:
+        pass
+    return None
+
+
+def round_events(events):
+    """Events per job, rounded down to two significant digits (4_512_345 -> 4_500_000)."""
+    events = int(events)
+    if events < 100:
+        return max(events, 1)
+    step = 10 ** (len(str(events)) - 2)
+    return events // step * step
+
+
+def job_size_suggestion(measures, target_hours, memory_margin=MEMORY_MARGIN):
+    """From ``measures`` ({dataset: {"sample", "events", "seconds", "peak_mb"}}), the run
+    options that make a job last ``target_hours``: max-events-per-job per sample (its
+    slowest dataset; "default": the slowest sample) and mem-per-worker (the largest peak
+    times ``memory_margin``, rounded up to MEMORY_QUANTUM_MB). Datasets of which no event
+    was read are left out."""
+    rates = {}
+    for measure in measures.values():
+        if measure["events"] > 0 and measure["seconds"] > 0:
+            rate = measure["events"] / measure["seconds"]
+            sample = measure["sample"]
+            rates[sample] = min(rate, rates.get(sample, rate))
+    suggestion = {}
+    if rates:
+        seconds = target_hours * 3600
+        per_sample = {sample: round_events(rate * seconds) for sample, rate in sorted(rates.items())}
+        suggestion["max-events-per-job"] = {"default": min(per_sample.values()), **per_sample}
+    peaks = [m["peak_mb"] for m in measures.values() if m.get("peak_mb")]
+    if peaks:
+        memory = math.ceil(max(peaks) * memory_margin / MEMORY_QUANTUM_MB) * MEMORY_QUANTUM_MB
+        suggestion["mem-per-worker"] = f"{memory}MB"
+    return suggestion

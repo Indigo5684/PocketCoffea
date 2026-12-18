@@ -10,7 +10,9 @@ import contextlib
 import json
 import os
 import shutil
+import socket
 import tempfile
+import time
 from pathlib import Path
 
 import law
@@ -577,3 +579,103 @@ class Merge(BaseTask):
         for name in sorted(partial):
             logger.warning(f"Read in part: {lines[name]}")
         return sorted(partial)
+
+
+# The clock Profile times the datasets with (a name, so that tests can stand it in)
+_clock = time.perf_counter
+
+
+def profile_dataset(name, fileset, config, run_options, chunks):
+    """Process one dataset here with the iterative executor, at most ``chunks`` chunks of
+    the jobs' chunksize; returns the events read (the cutflow's "initial")."""
+    from coffea import processor
+
+    run = processor.Runner(
+        executor=processor.IterativeExecutor(),
+        chunksize=run_options["chunksize"],
+        maxchunks=chunks,
+        skipbadfiles=False,
+        xrootdtimeout=run_options.get("xrootd-timeout"),
+        schema=processor.NanoAODSchema,
+    )
+    output = run({name: fileset}, treename="Events", processor_instance=config.processor_instance)
+    return int(output["cutflow"]["initial"].get(name, 0))
+
+
+@luigi.util.inherits(baseconfig, runnerconfig)
+class Profile(BaseTask):
+    """Measure how fast the analysis runs, to size its jobs: each dataset (one file, at most
+    --profile-chunks chunks of the jobs' chunksize) is processed here, on one core, timed,
+    with this process's peak memory. profile.json holds the measures and the run options
+    that make a job last --target-hours (max-events-per-job per sample) with a memory
+    request covering the largest peak (mem-per-worker). Nothing is changed in the config:
+    the values are a suggestion, and depend on the machine (a busy login node is slower
+    than a batch node)."""
+
+    executor = executor_parameter()
+    profile_chunks = luigi.IntParameter(
+        default=2, description="Chunks of each dataset to process. Default: 2"
+    )
+    target_hours = luigi.FloatParameter(
+        default=1.75, significant=False, description="The run time of a job to size for. Default: 1.75"
+    )
+    samples = law.CSVParameter(
+        default=(), description="Profile only these samples. Default: all"
+    )
+
+    def requires(self):
+        return CreateDatasets.req(self)
+
+    def output(self):
+        name = job_utils.PROFILE_REPORT
+        if self.samples:
+            name = f"profile-{'-'.join(sorted(self.samples))}.json"
+        return self.local_file_target(name)
+
+    def run(self):
+        with self.scratch_output() as scratch:
+            (scratch / "config").mkdir()
+            config, run_options = load_analysis_config(self.cfg, output_dir=str(scratch / "config"))
+            run_options, config = load_run_options(
+                run_options=run_options,
+                executor=self.executor,
+                config=config,
+                limit_files=1,
+                limit_chunks=self.profile_chunks,
+            )
+            datasets = {
+                name: fileset
+                for name, fileset in config.filesets.items()
+                if not self.samples or fileset["metadata"]["sample"] in self.samples
+            }
+            if not datasets:
+                raise ValueError(f"No dataset of the samples {list(self.samples)} in the config.")
+            measures = {}
+            for name, fileset in sorted(datasets.items()):
+                job_utils.reset_peak_memory()
+                start = _clock()
+                events = profile_dataset(name, fileset, config, run_options, self.profile_chunks)
+                seconds = _clock() - start
+                measures[name] = {
+                    "sample": fileset["metadata"]["sample"],
+                    "events": events,
+                    "seconds": round(seconds, 3),
+                    "events_per_second": round(events / seconds, 1) if seconds > 0 else None,
+                    "peak_mb": job_utils.peak_memory_mb(),
+                }
+                logger.info(
+                    f"{name}: {events} events in {seconds:.1f} s, peak {measures[name]['peak_mb'] or 0:.0f} MB"
+                )
+            suggestion = job_utils.job_size_suggestion(measures, self.target_hours)
+            report = {
+                "host": socket.gethostname(),
+                "chunksize": run_options["chunksize"],
+                "chunks": self.profile_chunks,
+                "target_hours": self.target_hours,
+                "datasets": measures,
+                "suggestion": suggestion,
+            }
+            shutil.rmtree(scratch / "config")
+            with open(scratch / self.output().basename, "w") as f:
+                json.dump(report, f, indent=1)
+        logger.info(f"Suggested run options for jobs of {self.target_hours} h: {json.dumps(suggestion)}")

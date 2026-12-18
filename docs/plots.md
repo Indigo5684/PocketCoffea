@@ -120,7 +120,11 @@ using the `rescale_samples` keys.
 The `blind_hists` would remove points from `data` distributions in a
 given range (set those bins to zero). One needs to specify a list of
 categories where blinding should be implemented and the names of the histograms, as
-shown in the example above.
+shown in the example above. A histogram is blinded if its name starts with one of the
+given names. The plotting stops with an error if the block cannot be applied: a misspelled
+key, a category or histogram name found in no histogram of the output, an empty list of
+categories or histograms (an empty block, with both lists empty, blinds nothing), or a
+range that is not two increasing numbers.
 
 With the `signal_samples` options one can define a list of samples
 that are considered signals.  Then these samples would be also drawn

@@ -11,11 +11,11 @@ from typing import Any, Dict, List, Optional
 def is_rootcompat(a):
     """Is it a flat or 1-d jagged array?"""
     t = ak.type(a)
-    if isinstance(t, ak._ext.ArrayType):
-        if isinstance(t.type, ak._ext.PrimitiveType):
+    if isinstance(t, ak.types.ArrayType):
+        if isinstance(t.content, ak.types.NumpyType):
             return True
-        if isinstance(t.type, ak._ext.ListType) and isinstance(
-            t.type.type, ak._ext.PrimitiveType
+        if isinstance(t.content, ak.types.ListType) and isinstance(
+            t.content.content, ak.types.NumpyType
         ):
             return True
     return False
@@ -94,7 +94,7 @@ def uproot_writeable(events):
         events = _collection_to_read(all_events, bname)
         if events[bname].fields:
             b = {
-                n: ak.packed(ak.without_parameters(events[bname][n]))
+                n: ak.to_packed(ak.without_parameters(events[bname][n]))
                 for n in events[bname].fields
                 if f"{bname}_{n}" not in derived and is_rootcompat(events[bname][n])
             }
@@ -108,8 +108,19 @@ def uproot_writeable(events):
                 continue
             out[bname] = ak.zip(b)
         else:
-            out[bname] = ak.packed(ak.without_parameters(events[bname]))
+            out[bname] = ak.to_packed(ak.without_parameters(events[bname]))
     return out
+
+
+def write_events_tree(fout, events, treename="Events"):
+    """Write the ROOT-writable columns of ``events`` to ``fout`` as a NanoAOD-like TTree.
+
+    Uses ``mktree`` with the data rather than ``fout[treename] = ...``: with uproot 5
+    the assignment writes a jagged record as one structured branch (``Jet``,
+    ``Jet.pt``, ...), which NanoAODSchema does not read back as a collection, while
+    ``mktree`` keeps the flat NanoAOD layout (``nJet``, ``Jet_pt``, ...).
+    """
+    return fout.mktree(treename, uproot_writeable(events))
 
 
 def copy_file(

@@ -38,8 +38,10 @@ def add_jec_variables(jets, event_rho, isMC=True, gen_match_dr=None, nomatch_val
     ``gen_match_dr``: when set, the NanoAOD gen match is also required to satisfy
     dR < gen_match_dr (JME recommendation: R/2), otherwise the jet counts as unmatched.
     """
-    # Check if pt is defined, if not take the rawPt
-    if "pt" not in jets.fields:
+    # Collections stored with the raw pt only (CorrT1METJet: rawPt, no rawFactor).
+    # coffea 0.7 gives them no pt field; coffea CalVer's NanoAODSchema aliases pt to
+    # rawPt (and mass to rawMass), so test for rawFactor rather than for pt.
+    if "rawFactor" not in jets.fields:
         jets["pt"] = jets.rawPt
         jets["pt_raw"] = jets.rawPt
         if "rawMass" in jets.fields:    
@@ -100,7 +102,7 @@ def met_correction_after_jec(events, METcoll, jets_pre_jec, jets_post_jec):
 
 def met_correction(params, MET, jets):
     met_factory = CorrectedMETFactory(params.jet_calibration.jec_name_map) # to be fixed
-    return met_factory.build(MET, jets, {})
+    return met_factory.build(MET, jets)
     
 def met_xy_correction(params, events, METcol,  year, era):
     '''Apply MET xy corrections to MET collection'''
@@ -1286,7 +1288,9 @@ def msoftdrop_correction(
     nano_version = chunk_metadata.get("nano_version", 9)
     rho = get_rho(events, nano_version)
 
-    jets_jagged["rho"] = ak.ones_like(jets_jagged.pt) * rho
+    # Stored as event_rho, not rho: vector >= 1.5 treats a "rho" field as an alias of pt
+    # on momentum records and refuses a record that has both.
+    jets_jagged["event_rho"] = ak.ones_like(jets_jagged.pt) * rho
 
     # Early return if no jets in any event
     if ak.sum(counts) == 0:
@@ -1333,12 +1337,12 @@ def msoftdrop_correction(
 
     # Create new branches for subjets to store the event and run number and the event rho
     # and broadcast event variables to subjets
-    event_variables = ["event_id", "run_nr", "rho"]
+    event_variables = ["event_id", "run_nr", "event_rho"]
     for var in event_variables:
         if var in jets_flat.fields:
             subjets_jagged[var] = ak.ones_like(subjets_jagged.pt) * jets_flat[var]
 
-    subjets_jagged = add_jec_variables_subjet(subjets_jagged, subjets_jagged["rho"], isMC)
+    subjets_jagged = add_jec_variables_subjet(subjets_jagged, subjets_jagged["event_rho"], isMC)
 
     # flatten subjet collection
     subjets = ak.flatten(subjets_jagged)

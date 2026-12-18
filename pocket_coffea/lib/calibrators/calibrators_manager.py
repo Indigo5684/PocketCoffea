@@ -1,8 +1,8 @@
-from .calibrator import Calibrator
 from collections import defaultdict
 from typing import List
 import copy
 
+from .calibrator import Calibrator
 from pocket_coffea.utils.record_fields import set_fields
 
 

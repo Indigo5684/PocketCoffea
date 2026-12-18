@@ -3,7 +3,9 @@ import awkward as ak
 from pocket_coffea.lib.jets import add_jec_variables, get_rho
 
 
-def jet_correction(params, events, jets, factory, jet_type, chunk_metadata, cache):
+def jet_correction(params, events, jets, factory, jet_type, chunk_metadata, cache=None):
+    # `cache` is unused: CorrectedJetsFactory.build() no longer takes a lazy cache
+    # in coffea CalVer. The argument is kept so existing callers keep working.
     nano_version = chunk_metadata.get("nano_version", 9)
     rho = get_rho(events, nano_version)
 
@@ -13,7 +15,7 @@ def jet_correction(params, events, jets, factory, jet_type, chunk_metadata, cach
              
     if chunk_metadata["isMC"]:
         corrected_jets = factory["MC"][jet_type][chunk_metadata["year"]].build(
-            add_jec_variables(jets, rho, isMC=True), cache
+            add_jec_variables(jets, rho, isMC=True)
         )
         # update the rawFactor of the corrected jets
         corrected_jets = ak.with_field(
@@ -31,7 +33,7 @@ def jet_correction(params, events, jets, factory, jet_type, chunk_metadata, cach
             raise Exception(f"Factory for {jet_type} in {chunk_metadata['year']} and era {chunk_metadata['era']} not found. Check your jet calibration files.")
         
         corrected_jets = factory["Data"][jet_type][chunk_metadata["year"]][chunk_metadata["era"]].build(
-            add_jec_variables(jets, rho, isMC=False), cache
+            add_jec_variables(jets, rho, isMC=False)
         )
         # update the rawFactor of the corrected jets
         corrected_jets = ak.with_field(

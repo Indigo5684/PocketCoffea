@@ -463,13 +463,16 @@ class ExecutorFactoryCondorLPC(ExecutorFactoryManualABC):
     cd ..
 '''
             else:
+                # Split in the local output/ dir, then push each category file to EOS
+                # (abs_output_path is a root:// URL here, not a directory to cd into).
                 splitcommands = f'''
-    cd {abs_output_path}
-    split-output output_all.coffea -b category -o output.coffea
-    rm output_all.coffea
+    cd output || {{ echo 'cd output failed'; set_status failed; exit 1; }}
+    split-output output_all.coffea -b category -o output.coffea || {{ echo 'split-output failed'; set_status failed; exit 1; }}
+    rm -f output_all.coffea
     for f in *.coffea; do
         run_with_retries "{copy_command} $f {abs_output_path}/${{f%.coffea}}_job_$JOBID.coffea"
     done
+    cd ..
 '''
         else:
             if use_condor_transfer:

@@ -493,7 +493,12 @@ class JetsSoftdropMassCalibrator(Calibrator):
             # Add to the list of the types calibrated
             self.jets_calibrated_types.append(jet_type)
 
-        assert len(self.jets_calibrated_types) > 0, "No jet types were calibrated in JetsSoftdropMassCalibrator. Please check the configuration."
+        if len(self.jets_calibrated_types) == 0:
+            raise ValueError(
+                "No jet types were calibrated in JetsSoftdropMassCalibrator: none of "
+                f"{list(self.jet_calib_param.collection[self.year].keys())} for year {self.year} is AK8PFPuppi "
+                "with the softdrop mass correction enabled. Please check the configuration."
+            )
 
         # Prepare the list of available variations
         # For this we just read from the parameters

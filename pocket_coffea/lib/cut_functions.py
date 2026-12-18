@@ -4,7 +4,6 @@ from .triggers import get_trigger_mask_byprimarydataset,  apply_trigger_mask, re
 import correctionlib
 from pocket_coffea.lib.correction_cache import load_correction_set
 import numpy as np
-from coffea.lumi_tools import LumiMask
 
 
 
@@ -199,6 +198,9 @@ eventFlags = Cut(
 
 def apply_golden_json(events, params, year, processor_params, sample, isMC, **kwargs):
     if not isMC:
+        # Imported here: importing coffea.lumi_tools sets up numba code, which takes
+        # time and memory in every process, also those that run only on simulation.
+        from coffea.lumi_tools import LumiMask
         return LumiMask(processor_params.lumi.goldenJSON[year])(
                 events.run, events.luminosityBlock)
     else:

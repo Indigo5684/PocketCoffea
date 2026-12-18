@@ -325,6 +325,8 @@ class ExecutorFactoryCondorCERN(ExecutorFactoryManualABC):
             'transfer_input_files' : ",".join(self.job_input_files("$(ProcId)")),
             'on_exit_remove': '(ExitBySignal == False) && (ExitCode == 0)',
             'max_retries' : self.run_options["retries"],
+            # job.sh exits 1 for a job it marked .failed: check-jobs resubmits it, not HTCondor
+            'retry_until' : 'ExitCode == 1',
             'requirements' : 'Machine =!= LastRemoteHost'
         }
         sub.update(build_condor_shutdown_policy())

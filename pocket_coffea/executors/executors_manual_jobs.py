@@ -169,6 +169,9 @@ def build_job_script(
 ):
     '''Build the per-job HTCondor wrapper (job.sh) as a string.
 
+    A job marked ``.failed`` exits with status 1. The submit files of condor@lxplus stop
+    HTCondor from retrying on that status (``retry_until``): ``check-jobs`` resubmits failed jobs.
+
     The job id is passed to the wrapper as
     ``$1`` and captured once into ``$JOBID`` so it is available inside ``run_with_retries``
     (where bare ``$1`` refers to the *function's* first argument — the command string —
@@ -352,6 +355,9 @@ else
     echo 'Job failed'
     rm $JOBDIR/job_$JOBID.running
     touch $JOBDIR/job_$JOBID.failed
+    echo 'Done'
+    # tell HTCondor and any wrapper (law, DAGMan) that the job failed
+    exit 1
 fi
 echo 'Done'
 """

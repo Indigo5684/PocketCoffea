@@ -440,3 +440,140 @@ class RunJobs(BaseTask, law.htcondor.HTCondorWorkflow, law.LocalWorkflow):
             config.grouped_queue_arguments = {"pc_branch": [str(n) for n in numbers]}
         if config.custom_log_file:  # law's own log (--transfer-logs) keeps one name per job
             config.custom_log_file = "stdall$(law_job_postfix).txt" if grouped else f"stdall_{numbers[0]}To{numbers[0] + 1}.txt"
+
+
+@luigi.util.inherits(baseconfig, runnerconfig)
+class Merge(BaseTask):
+    """Merge the outputs of the jobs, new and reused (the "outputs" of jobs.json), into one
+    postprocessed output, as `merge-outputs -jc` does, beside the preparation's
+    parameters_dump.yaml, config.json and configurator.pkl, as the Runner leaves them.
+
+    It is complete while what it merged is what jobs.json lists: a new preparation makes
+    it merge again. merge.json records what was merged."""
+
+    executor = executor_parameter()
+    max_mem_gb = luigi.FloatParameter(
+        default=0.0,
+        significant=False,
+        description=(
+            "Memory (GB) the merged output may take before merge-outputs writes it in parts, "
+            "which Merge then refuses. 0: the memory available. Default: 0"
+        ),
+    )
+    allow_partial_data = luigi.BoolParameter(
+        default=False,
+        significant=False,
+        description=(
+            "Merge also when a data dataset was not read in full (a file skipped as bad); "
+            "simulation read in part only gets a warning. Default: False"
+        ),
+    )
+
+    def requires(self):
+        return RunJobs.req(self)
+
+    def prepare_jobs_task(self):
+        return PrepareJobs.req(self)
+
+    def store_parts(self):
+        if self.test:
+            return super().store_parts() + ("test",)
+        return super().store_parts()
+
+    def output(self):
+        return {
+            key: self.local_file_target(name)
+            for key, name in [
+                ("coffea", self.coffea_output),
+                ("parameters", "parameters_dump.yaml"),
+                ("config", "config.json"),
+                ("configurator", "configurator.pkl"),
+                ("merge", job_utils.MERGE_RECORD),
+            ]
+        }
+
+    def complete(self):
+        if not super().complete():
+            return False
+        prepared = self.prepare_jobs_task().output()["jobs"]
+        if not prepared.exists():
+            return False
+        merged = self.output()["merge"].load(formatter="json")
+        return sorted(merged["outputs"]) == sorted(prepared.load(formatter="json")["outputs"])
+
+    def run(self):
+        import cloudpickle
+        from coffea.util import save
+
+        from pocket_coffea.utils.skim import save_skimed_dataset_definition
+
+        prepare = self.prepare_jobs_task()
+        record = prepare.output()["jobs"].load(formatter="json")
+        outputs = record["outputs"]
+        if not outputs:
+            raise RuntimeError("jobs.json lists no outputs: there is nothing to merge.")
+        missing = [path for path in outputs if not job_utils.job_succeeded(path)]
+        if missing:
+            raise RuntimeError(
+                f"{len(missing)} of {len(outputs)} job outputs are missing or empty, e.g. "
+                f"{missing[0]}: run RunJobs until every job succeeded."
+            )
+        source = prepare.local_path("preparations", record["preparation"], "output")
+        with open(source / "configurator.pkl", "rb") as f:
+            configurator = cloudpickle.load(f)
+
+        cache = self.local_path("merge_cache")
+        shutil.rmtree(cache, ignore_errors=True)  # partial merges of an earlier attempt
+        with self.scratch_output() as scratch:
+            merged = job_utils.merge_job_outputs(outputs, cache, self.max_mem_gb or None)
+            accepted = self.check_read_in_full(merged, configurator.filesets)
+            merged = configurator.processor_instance.postprocess(merged)
+            if getattr(configurator, "save_skimmed_files", False):
+                save_skimed_dataset_definition(
+                    merged,
+                    str(scratch / "skimmed_dataset_definition.json"),
+                    check_initial_events=not self.limited(),
+                    skip_initial_events_check_datasets=accepted,
+                )
+            save(merged, str(scratch / self.coffea_output))
+            for name in ("parameters_dump.yaml", "config.json", "configurator.pkl"):
+                shutil.copy(source / name, scratch / name)
+            with open(scratch / job_utils.MERGE_RECORD, "w") as f:
+                json.dump(
+                    {
+                        "preparation": record["preparation"],
+                        "outputs": outputs,
+                        "id": job_utils.merge_id(outputs),
+                        "read_in_part": accepted,
+                    },
+                    f,
+                    indent=1,
+                )
+        shutil.rmtree(cache, ignore_errors=True)
+        logger.info(f"Merged {len(outputs)} outputs into {self.output()['coffea'].path}")
+
+    def limited(self):
+        """Whether the run read only some files or chunks on purpose."""
+        return bool(self.test or self.limit_files or self.limit_chunks)
+
+    def check_read_in_full(self, merged, filesets):
+        """Refuse data read in part unless --allow-partial-data, warn for simulation (its
+        normalization uses the generator weights of what was read). Returns the datasets
+        read in part that are let through."""
+        if self.limited():
+            logger.info("--test, --limit-files or --limit-chunks: the datasets are not all read.")
+            return []
+        partial = job_utils.read_in_part(merged, filesets)
+        lines = {
+            name: f"{name}: {p['read']} of {p['expected']} events read" for name, p in sorted(partial.items())
+        }
+        data = [name for name, p in partial.items() if not p["isMC"]]
+        if data and not self.allow_partial_data:
+            raise RuntimeError(
+                "Data datasets were not read in full (a file skipped as bad, or lost):\n  "
+                + "\n  ".join(lines[name] for name in sorted(data))
+                + "\nRun the jobs again, or merge anyway with --allow-partial-data."
+            )
+        for name in sorted(partial):
+            logger.warning(f"Read in part: {lines[name]}")
+        return sorted(partial)

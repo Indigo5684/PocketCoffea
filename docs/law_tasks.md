@@ -23,6 +23,7 @@ The following tasks are available in PocketCoffea (`pocket_coffea/law_tasks/task
   - `CreateDatasets`: prepare datasets for processing (see [Dataset lists](#dataset-lists))
   - `Runner`: run the analysis on the datasets
   - `PrepareJobs` and `RunJobs`: run the analysis as HTCondor jobs, one law branch per job (see [Batch jobs](#batch-jobs))
+  - `Merge`: merge the outputs of `RunJobs` (see [Batch jobs](#batch-jobs))
   - `Plotter`: create histogram plots from the processed datasets
   - `PlotSystematics`: create histogram plots for systematic shifts
   - `DatacardProducer`: create datacards and shapes files for statistical analysis with [combine](https://cms-analysis.github.io/HiggsAnalysis-CombinedLimit/latest/)
@@ -177,6 +178,15 @@ law run RunJobs --cfg config.py --version v01 --print-status 1   # the jobs' sta
 law run RunJobs --cfg config.py --version v01 --workflow local   # the jobs run here, one after the other
 ```
 law submits the jobs, polls them, resubmits a failed job up to `--retries` times and stops when all are done. If the law run is interrupted, run the same command again: it polls the jobs already submitted. The jobs run the job script of the manual-job executors, so their outputs are the usual `output_job_{i}.coffea`, which `merge-outputs` merges.
+
+`Merge` runs `RunJobs` if needed, then merges the outputs of the jobs into one postprocessed output, `<store>/<version>/Merge/output.coffea` (`--coffea-output`), beside the `parameters_dump.yaml`, `config.json` and `configurator.pkl` of the preparation, as the `Runner` leaves them, so `make-plots -inp <store>/<version>/Merge` works on it:
+```bash
+law run Merge --cfg config.py --version v01 --RunJobs-retries 3
+```
+- It merges every output that `jobs.json` lists, those of datasets taken from an earlier preparation included, and refuses to merge while one is missing. `merge.json` records what was merged; after a new preparation `Merge` is no longer complete and merges again.
+- A data dataset of which fewer events were read than its metadata's `nevents` (a file skipped as bad) is refused unless `--allow-partial-data`; simulation read in part gets a warning. With `--test`, `--limit-files` or `--limit-chunks` there is no such check.
+- If the merged output does not fit in the memory (`--max-mem-gb`, default the memory available), `merge-outputs` writes it in parts: `Merge` then fails and names them, in `Merge/merge_cache/`.
+- With skims (`save_skimmed_files`), it also writes `skimmed_dataset_definition.json`, as `merge-outputs` does.
 
 - **The jobs must see `$ANALYSIS_STORE` at the same path** as the node that submits them (AFS or EOS at CERN). Each job runs law in the image of `worker-image`, with `$ANALYSIS_STORE`, `$LAW_CONFIG_FILE` and the `PYTHONPATH` of the submitting session (PocketCoffea's directory first).
 - **Where the jobs cannot see `$ANALYSIS_STORE`** (a site without a shared file system), add `--transfer-files`. The jobs then get their code and job files from HTCondor: PocketCoffea's package and the directory of the config file (or the directories of `--bundle-dirs`) are sent as tarballs, with only the files tracked by git if the directory is a git checkout, together with the job files of the preparation, and each job writes its output beside it, from where HTCondor brings it back to the output directory of the preparation (or the EOS directory of the run options, which the submitting node must then see mounted). A tarball is made again only when its files change. A directory over 200 MB is refused: keep outputs and datasets out of it. The datasets are still read over XRootD. This mode was tested offline only, not yet at a site without a shared file system.

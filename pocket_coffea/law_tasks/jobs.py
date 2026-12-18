@@ -487,3 +487,61 @@ def localize_job_script(text, jobs_dir, output_dir, eos_prefix, local_jobs_dir, 
     if proxy:
         text = re.sub(r"export X509_USER_PROXY=\S+", f"export X509_USER_PROXY={proxy}", text)
     return text
+
+
+# Merging the jobs' outputs (Merge)
+
+MERGE_RECORD = "merge.json"
+
+
+def merge_job_outputs(paths, cache_dir, max_mem_gb=None):
+    """Accumulate the jobs' outputs with merge-outputs' own reduction, largest first, so
+    that a memory problem shows early. merge-outputs exits when the merged output does not
+    fit in ``max_mem_gb`` and leaves partial merges in ``cache_dir``: that becomes an
+    error here, which names them."""
+    import psutil
+
+    from pocket_coffea.scripts.merge_outputs import merge_group_reduction
+
+    if not max_mem_gb:
+        max_mem_gb = psutil.virtual_memory().available / 1024**3
+    paths = sorted(paths, key=os.path.getsize, reverse=True)
+    try:
+        return merge_group_reduction(paths, cachedir=str(cache_dir), max_mem_gb=max_mem_gb)
+    except SystemExit:
+        raise RuntimeError(
+            f"The merged output does not fit in {max_mem_gb:.1f} GB of memory: merge-outputs "
+            f"left partial merges in {cache_dir}. Run Merge again with a higher --max-mem-gb, "
+            f"or merge them on a machine with more memory with `merge-outputs {cache_dir}/*.coffea "
+            "-o <output> -cfg <the preparation's configurator.pkl>`."
+        ) from None
+
+
+def _is_mc(metadata):
+    return str(metadata.get("isMC", True)).lower() in ("true", "1")
+
+
+def read_in_part(output, filesets):
+    """The datasets of ``filesets`` whose events were not all read: {dataset: {"read",
+    "expected", "isMC"}}, from the output's cutflow["initial"] and the metadata's
+    nevents (a dataset absent from the output was read 0 times)."""
+    initial = output.get("cutflow", {}).get("initial", {})
+    partial = {}
+    for name, fileset in filesets.items():
+        metadata = fileset.get("metadata", {})
+        if "nevents" not in metadata:
+            continue
+        expected, read = int(metadata["nevents"]), int(initial.get(name, 0))
+        if read != expected:
+            partial[name] = {"read": read, "expected": expected, "isMC": _is_mc(metadata)}
+    return partial
+
+
+def merge_id(paths):
+    """A short id of the files merged (paths, sizes, modification times), for the tasks
+    after Merge to tell when it merged something else."""
+    digest = hashlib.sha256()
+    for path in sorted(paths):
+        stat = os.stat(path)
+        digest.update(f"{path}\0{stat.st_size}\0{stat.st_mtime_ns}\n".encode())
+    return digest.hexdigest()[:16]

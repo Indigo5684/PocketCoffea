@@ -333,10 +333,10 @@ pocket-coffea hadd-skimmed-files -fl output_total.coffea \
 ```
 
 After the hadd jobs have run, validate the result with `--check`. This does *not* run hadd
-again — it rebuilds the expected workload and verifies, for each output file, that it
-exists, opens, has an `Events` tree, and that `GetEntries()` matches the expected sum of
-`nskimmed_events`. Any failures are written to `hadd_failed.json` / `.txt` together with a
-resubmission `.sub` file:
+again: it reads the groups from the `hadd.json` of the hadd run, so run it in the same
+directory, and verifies, for each output file, that it exists, opens, has an `Events` tree,
+and that `GetEntries()` matches the expected sum of `nskimmed_events`. Any failures are
+written to `hadd_failed.json` / `.txt` together with a resubmission `.sub` file:
 
 ```bash
 pocket-coffea hadd-skimmed-files -fl output_total.coffea \

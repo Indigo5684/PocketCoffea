@@ -210,8 +210,10 @@ def test_subsamples_and_weights_splitbysubsamples(base_path: Path, monkeypatch: 
     assert np.isclose(h1[{"cat":"B", "variation":"sf_custom_DDown"}].values().sum() / h1[{"cat":"B", "variation":"nominal"}].values().sum(), 0.7/3.) 
     
 
-def test_subsamples_wrong1(base_path: Path, monkeypatch: pytest.MonkeyPatch, tmp_path_factory):
-    monkeypatch.chdir(base_path / "test_subsamples" )
+def test_subsamples_wrong1(monkeypatch: pytest.MonkeyPatch, tmp_path_factory):
+    # No `base_path` fixture: the tests here that use it are taken to read files
+    # over XRootD, while this one only loads a configuration.
+    monkeypatch.chdir(Path(__file__).parent / "test_subsamples")
     outputdir = tmp_path_factory.mktemp("test_categorization_subsamples_wrong1")
     # sf_custom_E is in common.inclusive and again in the inclusive weights of
     # the subsample TTTo2L2Nu__ele: it would be applied twice, so the

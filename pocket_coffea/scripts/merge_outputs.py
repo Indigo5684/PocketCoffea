@@ -139,6 +139,11 @@ def merge_group_reduction(output_files, N_reduction=5, cachedir="merge_cache", m
     raise MergeMemoryExceeded(fragments)
 
 def process_failed(mark_failed, statusfile, job_dir, job_name, message="missing"):
+    if mark_failed and statusfile and statusfile.endswith((".idle", ".running")):
+        # The job is not finished: a .failed file would make check-jobs --resubmit start a second copy
+        state = statusfile.rsplit(".", 1)[1]
+        print(f"[yellow]Job {job_name} {message}, but it is still {state}: not marked failed[/]")
+        return
     if mark_failed and statusfile:
         statusfilesuff = statusfile.split('/')[-1]
         os.system(f"mv {statusfile} {job_dir}/{job_name}.failed")

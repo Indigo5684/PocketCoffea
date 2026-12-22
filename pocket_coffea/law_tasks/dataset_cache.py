@@ -13,6 +13,8 @@ import os
 import shutil
 
 RECORD_NAME = "resolved.json"
+# Beside each key's lists: the events of each file (build_datasets' file_events)
+FILE_EVENTS_SUFFIX = "_file_events.json"
 # A dataset still being filled (a PromptReco era while it is taken) is not final: its list
 # is resolved again once older than the refresh time, unless its definition says
 # "final": true
@@ -133,7 +135,7 @@ def assemble(cache_dir, definitions):
             continue
         target_dir = os.path.dirname(os.path.abspath(entry["json_output"]))
         for name in sorted(os.listdir(directory)):
-            if name == RECORD_NAME or not name.endswith(".json"):
+            if name == RECORD_NAME or name.endswith(FILE_EVENTS_SUFFIX) or not name.endswith(".json"):
                 continue
             part = _read_json(os.path.join(directory, name)) or {}
             merged.setdefault(os.path.join(target_dir, name), {}).update(part)
@@ -144,3 +146,18 @@ def assemble(cache_dir, definitions):
             json.dump(content, f, indent=2)
         os.replace(partial, path)
     return sorted(merged)
+
+
+def file_events(cache_dir, definitions):
+    """{dataset: {file: events}} of every key of ``definitions`` resolved so far, from
+    the counts kept beside its lists (logical names for DAS datasets, else the files
+    as listed). A key resolved before the counts were kept has none."""
+    events = {}
+    for key in definitions:
+        directory = os.path.join(cache_dir, key)
+        if _read_json(os.path.join(directory, RECORD_NAME)) is None:
+            continue
+        for name in sorted(os.listdir(directory)):
+            if name.endswith(FILE_EVENTS_SUFFIX):
+                events.update(_read_json(os.path.join(directory, name)) or {})
+    return events

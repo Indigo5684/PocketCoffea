@@ -144,3 +144,33 @@ def test_a_failed_query_keeps_no_record(make_task, monkeypatch):
         task.run()
     assert not task.complete()
     assert not list((make_task.tmp_path / "store" / "v1" / "CreateDatasets" / "resolved").glob("*/resolved.json"))
+
+
+class CountingQuery(FakeQuery):
+    """build_datasets with file_events: also writes each key's events per file."""
+
+    def __call__(self, cfg, keys, overwrite, file_events=False, **kwargs):
+        self.file_events = file_events
+        super().__call__(cfg, keys, overwrite, **kwargs)
+        definitions = json.load(open(cfg))
+        for key in keys:
+            entry = definitions[key]
+            name = f"{entry['sample']}_{entry['files'][0]['metadata']['year']}"
+            events = {name: {f"/store/{key}_v{self.version}.root": 100}}
+            json.dump(events, open(entry["json_output"].replace(".json", dataset_cache.FILE_EVENTS_SUFFIX), "w"))
+
+
+def test_the_events_of_each_file_are_kept_beside_the_lists(make_task, monkeypatch):
+    query = CountingQuery()
+    monkeypatch.setattr(datasets_task, "build_datasets", query)
+    task = make_task()
+    run(task)
+    assert query.file_events is True
+    assert dataset_cache.file_events(task.cache_dir(), task.merged_datasets) == {
+        "TT_2022_preEE": {"/store/TT_v1.root": 100},
+        "WW_2022_preEE": {"/store/WW_v1.root": 100},
+        "DATA_Muon_2024": {"/store/DATA_v1.root": 100},
+    }
+    # in the cache only: the dataset json files are as before
+    assert sorted(p.name for p in (make_task.tmp_path / "datasets").iterdir()) == [
+        "data.json", "data_redirector.json", "signal.json", "signal_redirector.json"]

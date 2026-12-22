@@ -142,6 +142,7 @@ class CreateDatasets(BaseTask):
             parallelize=self.parallelize,
             include_redirector=self.include_redirector,
             sort_replicas=self.sort_replicas,
+            file_events=True,
         )
         # the dataset json files, from the parts of every key resolved so far
         dataset_cache.assemble(self.cache_dir(), self.merged_datasets)

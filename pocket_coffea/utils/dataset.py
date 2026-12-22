@@ -79,6 +79,7 @@ def build_datasets(
     regex_sites=None,
     sort_replicas="geoip",
     parallelize=4,
+    file_events=False,
 ):
     config = json.load(open(cfg))
 
@@ -106,7 +107,7 @@ def build_datasets(
         # does not lose the ones already built. Saving stays in the main
         # process: several keys can append to the same json_output.
         for dataset in datasets:
-            dataset.save(overwrite=overwrite, split=split_by_year)
+            dataset.save(overwrite=overwrite, split=split_by_year, file_events=file_events)
             if check:
                 dataset.check_samples()
 
@@ -167,6 +168,8 @@ class Sample:
         self.metadata["size"] = 0
         self.fileslist_redirector = []
         self.fileslist_concrete = []
+        # events of each file, by its logical name (DAS), URL or path, as queried
+        self.file_nevents = {}
         self.parentslist = []
         self.sites_cfg = sites_cfg
         self.sort_replicas: str = sort_replicas
@@ -210,6 +213,7 @@ class Sample:
                     events = list(executor.map(self.get_entries_uproot, result))
 
                 total_events = sum(events)
+                self.file_nevents.update(zip(result, events))
                 self.metadata["nevents"] += total_events 
                 continue
 
@@ -240,6 +244,7 @@ class Sample:
                         continue
                         
                     self.fileslist_redirector.append(fj['logical_file_name'])
+                    self.file_nevents[fj['logical_file_name']] = fj['event_count']
                     self.metadata["nevents"] += fj['event_count']
                     self.metadata["size"] += fj['file_size']
             if len(self.fileslist_redirector) == 0:
@@ -288,6 +293,7 @@ class Sample:
                 continue
 
             self.metadata["nevents"] += nevents
+            self.file_nevents[f] = nevents
             self.metadata["size"] += os.path.getsize(f)
             self.fileslist_redirector.append(f)
             self.fileslist_concrete.append(f)
@@ -453,7 +459,10 @@ class Dataset:
             fp.close()
 
     # Function to save the dataset dictionary with xrootd and local prefixes
-    def save(self, append=True, overwrite=False, split=False):
+    def save(self, append=True, overwrite=False, split=False, file_events=False):
+        """Write the dataset json files; with ``file_events``, also the events of each file,
+        {dataset: {file: events}}, to `<outfile>_file_events.json` (files by their logical
+        name for DAS datasets, else as listed)."""
         for outfile, sample_dict in zip(
             [
                 self.outfile,
@@ -483,6 +492,12 @@ class Dataset:
                         append,
                         overwrite,
                     )
+
+        if file_events:
+            events = {sample.name: dict(sample.file_nevents) for sample in self.samples_obj}
+            self._write_dataset(
+                self.outfile.replace('.json', '_file_events.json'), events, append, overwrite=True
+            )
 
     def check_samples(self):
         for sample in self.samples_obj:

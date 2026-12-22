@@ -171,6 +171,8 @@ The plotting tasks (`Plotter`, `PlotSystematics`) also run again by themselves w
 
 Lists made before this cache existed have no record: the first run queries every key once.
 
+Beside each key's lists, `CreateDatasets` keeps the events of each file, as the query returned them (`<name>_file_events.json`: `{dataset: {file: events}}`, files by their logical name `/store/...` for DAS datasets, else as listed), which `dataset_cache.file_events` reads back. They stay in the cache: the dataset json files are as before. `build_datasets(..., file_events=True)` writes the same file beside its output when called from Python; `build-datasets` does not.
+
 ## Batch jobs
 
 `Runner` runs with an executor that streams the work (iterative, futures, dask). To run the analysis as HTCondor jobs, as `condor@lxplus` does, use `RunJobs`. Add its module to `law.cfg`:

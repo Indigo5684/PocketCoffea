@@ -13,7 +13,7 @@ import yaml
 from click.testing import CliRunner
 from coffea.util import load, save
 
-from pocket_coffea.scripts.merge_outputs import main, merge_outputs
+from pocket_coffea.scripts.merge_outputs import MergeError, main, merge_outputs
 
 TINY = 1e-6  # GB: every batch exceeds the limit
 
@@ -48,9 +48,8 @@ def initial_events(path, dataset="TT_2018"):
 
 
 def merge_expecting_fragments(*args, **kwargs):
-    with pytest.raises(SystemExit) as exc:
+    with pytest.raises(MergeError, match="memory"):
         merge_outputs(*args, N_reduction=2, max_mem_gb=TINY, **kwargs)
-    assert exc.value.code == 1
 
 
 def test_fragments_of_explicit_files(tmp_path, capsys):

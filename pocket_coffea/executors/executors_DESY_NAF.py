@@ -1,5 +1,6 @@
 import os, sys, getpass
 import socket
+import click
 from coffea import processor as coffea_processor
 from .executors_base import ExecutorFactoryABC
 from .executors_base import IterativeExecutorFactory, FuturesExecutorFactory
@@ -66,8 +67,8 @@ class ParslCondorExecutorFactory(ExecutorFactoryABC):
             if answer.lower() == "y":
                 pass
             else:
-                print("Submission is terminated.")
-                sys.exit(0)
+                # A RuntimeError, which the command line turns into "Aborted!" and exit status 1
+                raise click.Abort("Submission is terminated.")
                 
         condor_htex = Config(
                 executors=[

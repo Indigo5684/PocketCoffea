@@ -432,6 +432,11 @@ class BaseProcessorABC(processor.ProcessorABC, ABC):
             list(self._subsamples[self._sample].get_masks())
             if self._hasSubsamples else []
         )
+        # The masks and weights are usually numpy arrays: np.sum gives the same type and
+        # value without the cost of an awkward call, three times per category.
+        def total(array):
+            return np.sum(array) if isinstance(array, np.ndarray) else ak.sum(array)
+
         for category, mask in self._categories.get_masks():
             if self._categories.is_multidim and mask.ndim > 1:
                 # The Selection object can be multidim but returning some mask 1-d
@@ -440,23 +445,23 @@ class BaseProcessorABC(processor.ProcessorABC, ABC):
             else:
                 mask_on_events = mask
 
-            self.output["cutflow"][category].setdefault(self._dataset, {}).setdefault(self._sample, {})[variation] = ak.sum(mask_on_events)
+            self.output["cutflow"][category].setdefault(self._dataset, {}).setdefault(self._sample, {})[variation] = total(mask_on_events)
             if self._isMC:
                 w = self.weights_manager.get_weight(category)
-                self.output["sumw"][category].setdefault(self._dataset, {}).setdefault(self._sample, {})[variation] = ak.sum(w * mask_on_events)
-                self.output["sumw2"][category].setdefault(self._dataset, {}).setdefault(self._sample, {})[variation] = ak.sum((w**2) * mask_on_events)
+                self.output["sumw"][category].setdefault(self._dataset, {}).setdefault(self._sample, {})[variation] = total(w * mask_on_events)
+                self.output["sumw2"][category].setdefault(self._dataset, {}).setdefault(self._sample, {})[variation] = total((w**2) * mask_on_events)
 
             # If subsamples are defined we also save their metadata
             if self._hasSubsamples:
                 for subs, subsam_mask in subsample_masks:
                     # get the subsample specific weight
                     mask_withsub = mask_on_events & subsam_mask
-                    self.output["cutflow"][category].setdefault(self._dataset, {}).setdefault(f"{self._sample}__{subs}", {})[variation] = ak.sum(mask_withsub)
+                    self.output["cutflow"][category].setdefault(self._dataset, {}).setdefault(f"{self._sample}__{subs}", {})[variation] = total(mask_withsub)
                     if self._isMC:
                         w_tot = w * self.weights_manager.get_weight_only_subsample(subsample=f"{self._sample}__{subs}",
                                                                                    category=category)
-                        self.output["sumw"][category].setdefault(self._dataset, {}).setdefault(f"{self._sample}__{subs}", {})[variation] = ak.sum(w_tot * mask_withsub)
-                        self.output["sumw2"][category].setdefault(self._dataset, {}).setdefault(f"{self._sample}__{subs}", {})[variation] = ak.sum(((w_tot)**2) * mask_withsub)
+                        self.output["sumw"][category].setdefault(self._dataset, {}).setdefault(f"{self._sample}__{subs}", {})[variation] = total(w_tot * mask_withsub)
+                        self.output["sumw2"][category].setdefault(self._dataset, {}).setdefault(f"{self._sample}__{subs}", {})[variation] = total(((w_tot)**2) * mask_withsub)
 
 
     def define_custom_axes_extra(self):

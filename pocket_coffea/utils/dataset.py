@@ -322,9 +322,8 @@ class Sample:
             records = json.load(os.popen(command))
             for record in records:
                 parent = record['parent']
-                assert (
-                    len(parent) == 1
-                ), f"The dataset {das_name} has none or more than one parent ({len(parent)})."
+                if len(parent) != 1:
+                    raise RuntimeError(f"The dataset {das_name} has none or more than one parent ({len(parent)}).")
                 parent_name = parent[0]['name']
                 parent_format = "MINIAODSIM" if to_bool(self.metadata["isMC"]) else "MINIAOD"
                 if parent_name.endswith(parent_format):

@@ -14,7 +14,7 @@ from functools import reduce
 import shlex, time, uuid
 import pickle
 from glob import glob
-import psutil, gc
+import gc
 from fnmatch import fnmatch
 from pocket_coffea.utils.job_split import load_jobs_config
 mem_threshold = 0.5 # ~50% + memory needed to dump files, is the empirical threshold on lxplus
@@ -72,6 +72,7 @@ def merge_group_reduction(output_files, N_reduction=5, cachedir="merge_cache", m
         task1 = progress.add_task("[cyan]Merging...", total=len(output_files))
     
         def reduce_in_groups(iterable, group_size):
+            import psutil
             result = None
             # Always work with the iterator directly, don't recreate it
             while batch := list(islice(iterable, group_size)):
@@ -204,6 +205,7 @@ def merge_outputs(inputfiles, outputfile, jobs_config=None, force=False, replace
         exit(1)
     
     if max_mem_gb is None:
+        import psutil
         max_mem_gb = psutil.virtual_memory().available / 1024 ** 3
         print(f"Setting max memory usage to {max_mem_gb:.1f} GB. Output will be split into smaller chunks if memory usage exceeds {mem_threshold*100:.0f}%.")
         print("[b]If you still see OOM kills, set a lower max memory with -m.[/]")

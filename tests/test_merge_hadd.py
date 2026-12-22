@@ -79,17 +79,14 @@ def test_merge_outputs_no_inputs_no_config_exits_cleanly(tmp_path):
         mo.merge_outputs([], str(tmp_path / "out.coffea"), jobs_config=None, force=True)
 
 
-def test_merge_outputs_loads_reference_file_once(tmp_path, monkeypatch):
+def test_merge_outputs_loads_each_file_once(tmp_path, monkeypatch):
     import pocket_coffea.scripts.merge_outputs as mo
 
     calls = []
-    monkeypatch.setattr(mo, "load", lambda f: calls.append(f) or {})
-    # Force a "mismatch" so merge stops right after the type-check loop.
-    monkeypatch.setattr(mo, "compare_dict_types", lambda a, b: True)
+    monkeypatch.setattr(mo, "load", lambda f: calls.append(f) or {"n": 1})
 
     files = [str(tmp_path / f"f{i}.coffea") for i in range(3)]
-    with pytest.raises(TypeError):
-        mo.merge_outputs(files, str(tmp_path / "out.coffea"), jobs_config=None, force=True)
+    mo.merge_outputs(files, str(tmp_path / "out.coffea"), jobs_config=None, force=True, max_mem_gb=100)
 
-    # Reference loaded once + each of the other two once = 3 (old code reloaded f0 -> 4).
-    assert len(calls) == 3
+    # The type check runs on the outputs loaded for the merge: no second reading
+    assert sorted(calls) == files

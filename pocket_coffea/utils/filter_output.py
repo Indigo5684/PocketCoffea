@@ -142,3 +142,50 @@ def compare_dict_types(d1, d2, path=""):
                 item_path = f"{current_path}[{i}]"
                 type_mismatch_found |= compare_dict_types({item_path: item1}, {item_path: item2})
     return type_mismatch_found
+
+
+def _value_types(value, path=""):
+    '''Yield (path, type) for every value nested in dictionaries, lists and tuples,
+    with the path written as compare_dict_types writes it.'''
+    if isinstance(value, dict):
+        items = ((f"{path}.{k}" if path else str(k), v) for k, v in value.items())
+    elif isinstance(value, (list, tuple)):
+        items = ((f"{path}[{i}]", v) for i, v in enumerate(value))
+    else:
+        return
+    for item_path, item in items:
+        yield item_path, type(item)
+        yield from _value_types(item, item_path)
+
+
+class TypeChecker:
+    '''
+    Check that outputs about to be merged agree in the type of every value. The reference
+    is the type of the first value seen at each key path, in any of the outputs checked
+    so far, so that outputs holding different datasets are compared where they overlap.
+    '''
+
+    def __init__(self):
+        self.reference = {}  # path -> (type, name of the output it was first seen in)
+
+    def check(self, output, name):
+        '''Compare `output` with the reference and add its new paths to it. Returns the
+        mismatches as strings (empty if none).'''
+        mismatches = []
+        for path, value_type in _value_types(output):
+            ref = self.reference.setdefault(path, (value_type, name))
+            if ref[0] != value_type:
+                mismatches.append(
+                    f"'{path}': {value_type.__name__} in {name}, {ref[0].__name__} in {ref[1]}"
+                )
+        return mismatches
+
+    def check_or_raise(self, output, name):
+        mismatches = self.check(output, name)
+        if mismatches:
+            for m in mismatches:
+                print(f"Type mismatch at {m}")
+            raise TypeError(
+                f"Type mismatch found between {name} and the outputs merged before it. "
+                "Please check the input files."
+            )

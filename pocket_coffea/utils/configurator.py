@@ -754,6 +754,15 @@ class Configurator:
             if "genWeight" in wcfg["inclusive"] and "signOf_genWeight" in wcfg["inclusive"]:
                 raise Exception("genWeight and signOf_genWeight cannot be used together\nPlease fix your weights configuration")
     
+    @staticmethod
+    def _drop_skim_totals(metadata):
+        '''Remove the pre-skim sums of weights stored in the metadata of a skim: they are
+        those of the whole dataset, wrong once files are removed from it. The sums are then
+        rebuilt from the processed events.'''
+        if to_bool(metadata.get("isSkim", False)):
+            for key in ("sum_genweights", "sum_signOf_genweights"):
+                metadata.pop(key, None)
+
     def filter_dataset(self, nfiles):
         filtered_filesets = {}
         filtered_datasets = []
@@ -765,6 +774,8 @@ class Configurator:
             # counts are not known here, so scale nevents by the fraction of files
             # kept rather than leaving the full-dataset count in place.
             meta = ds.get("metadata")
+            if meta is not None and len(ds["files"]) < n_total_files:
+                self._drop_skim_totals(meta)
             if meta is not None and "nevents" in meta and n_total_files > 0:
                 try:
                     orig = meta["nevents"]
@@ -815,6 +826,8 @@ class Configurator:
                 nfiles = n_total_files
 
             ds["files"] = files[:nfiles]
+            if nfiles < n_total_files:
+                self._drop_skim_totals(metadata)
             if metadata is not None and "nevents" in metadata and n_total_files > 0:
                 try:
                     orig = metadata["nevents"]

@@ -880,8 +880,14 @@ class BaseProcessorABC(processor.ProcessorABC, ABC):
             else:
                 # If the dataset is a skim, the sumgenweights are rescaled
                 self.output['sum_genweights'][self._dataset] = ak.sum(self.events.skimRescaleGenWeight * self.events.genWeight)
-            #FIXME: handle correctly the skim for the sum_signOf_genweights
-            self.output['sum_signOf_genweights'][self._dataset] = ak.sum(np.sign(self.events.genWeight))
+            if not self._isSkim:
+                self.output['sum_signOf_genweights'][self._dataset] = ak.sum(np.sign(self.events.genWeight))
+            else:
+                # Exact when |genWeight| is the same for all the events of a skimmed chunk, an
+                # estimate otherwise. Used only if the pre-skim total stored in the metadata is not
+                # (see apply_skim_sumgenweights_override). float32 as for a dataset that is not a skim.
+                self.output['sum_signOf_genweights'][self._dataset] = np.float32(
+                    ak.sum(self.events.skimRescaleGenWeight * np.sign(self.events.genWeight)))
 
         ########################
         # Then the first skimming happens.

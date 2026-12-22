@@ -188,3 +188,133 @@ def test_read_skimmed_file_sum_has_the_skim_type(tmp_path):
     assert nevents == 3
     assert type(sumw) is type(skimmed) is np.float32
     assert sumw == skimmed
+
+
+# ----------------------- only part of the skim processed -----------------------
+
+SKIM_META = {"sample": "TT", "isSkim": "True", "nevents": "400",
+             "sum_genweights": 100.0, "sum_signOf_genweights": 75.0}
+
+
+def test_override_skipped_when_only_part_of_the_skim_was_processed(caplog):
+    acc = _make_accumulator(sum_gw=50.0, sum_signof=37.0)
+    acc["cutflow"] = {"initial": {"TT_2018": 200}}
+
+    with caplog.at_level("WARNING"):
+        overridden = apply_skim_sumgenweights_override(acc, _make_filesets(dict(SKIM_META)))
+
+    assert overridden == []
+    assert acc["sum_genweights"]["TT_2018"] == 50.0
+    assert acc["sum_signOf_genweights"]["TT_2018"] == 37.0
+    assert "TT_2018: 200 events processed" in caplog.text and "nevents=400" in caplog.text
+
+
+def test_override_applied_when_the_whole_skim_was_processed(caplog):
+    acc = _make_accumulator()
+    acc["cutflow"] = {"initial": {"TT_2018": 400}}
+
+    with caplog.at_level("WARNING"):
+        assert apply_skim_sumgenweights_override(acc, _make_filesets(dict(SKIM_META))) == ["TT_2018"]
+
+    assert acc["sum_genweights"]["TT_2018"] == 100.0
+    assert acc["sum_signOf_genweights"]["TT_2018"] == 75.0
+    assert caplog.text == ""
+
+
+@pytest.mark.parametrize("method, argument", [("filter_dataset", 1), ("filter_dataset_by_events", 200)])
+def test_removing_files_removes_the_stored_totals(method, argument):
+    from pocket_coffea.utils.configurator import Configurator
+
+    def filtered(files, argument, **changes):
+        config = Configurator.__new__(Configurator)
+        config.filesets = {"TT_2018": {"files": files, "metadata": {**SKIM_META, **changes}}}
+        getattr(config, method)(argument)
+        return config.filesets["TT_2018"]["metadata"]
+
+    partial = filtered(["a.root", "b.root"], argument)
+    assert partial["nevents"] == "200"
+    assert "sum_genweights" not in partial and "sum_signOf_genweights" not in partial
+    assert filtered(["a.root"], argument) == SKIM_META
+    # the metadata of a dataset that is not a skim are left alone
+    assert filtered(["a.root", "b.root"], argument, isSkim="False")["sum_genweights"] == 100.0
+
+
+@pytest.mark.parametrize("genweight", ["genWeight", "signOf_genWeight"])
+@pytest.mark.parametrize("limit_files", [False, True])
+def test_part_of_a_skim_is_normalised_to_the_part_processed(tmp_path, genweight, limit_files):
+    """The analysis of one of the two skimmed files gives the yield of the input of that file,
+    also when the sum of the signs is used. Needs /cvmfs for the default parameters."""
+    import awkward as ak
+    import numpy as np
+    import uproot
+    from coffea import processor
+    from coffea.nanoevents import NanoAODSchema
+    from pocket_coffea.lib.cut_functions import get_nObj_min
+    from pocket_coffea.lib.hist_manager import Axis, HistConf
+    from pocket_coffea.lib.weights.common import common_weights
+    from pocket_coffea.parameters import defaults
+    from pocket_coffea.parameters.cuts import passthrough
+    from pocket_coffea.utils.configurator import Configurator
+    from pocket_coffea.workflows.base import BaseProcessorABC
+
+    class JetCounter(BaseProcessorABC):
+        def apply_object_preselection(self, variation):
+            self.events["JetGood"] = self.events.Jet
+
+        def count_objects(self, variation):
+            self.events["nJetGood"] = ak.num(self.events.JetGood)
+
+    def write_definition(name, files, nevents):
+        path = tmp_path / f"{name}.json"
+        path.write_text(json.dumps({"TT_2018": {"files": files, "metadata": {
+            "sample": "TT", "year": "2018", "isMC": "True", "xsec": "88.29", "nevents": str(nevents)}}}))
+        return path
+
+    def run(definition, skimdir=None, nfiles=None):
+        cfg = Configurator(
+            parameters=defaults.get_default_parameters(),
+            datasets={"jsons": [str(definition)],
+                      "filter": {"samples": ["TT"], "samples_exclude": [], "year": ["2018"]}},
+            workflow=JetCounter, skim=[get_nObj_min(1, minpt=20.0, coll="Jet")], save_skimmed_files=skimdir,
+            preselections=[passthrough], categories={"baseline": [passthrough]},
+            weights={"common": {"inclusive": [genweight, "lumi", "XS"], "bycategory": {}}, "bysample": {}},
+            weights_classes=common_weights, calibrators=[],
+            variations={"weights": {"common": {"inclusive": [], "bycategory": {}}, "bysample": {}}},
+            variables={"n": HistConf([Axis(coll="events", field="nJetGood", bins=4, start=0, stop=4, label="n")])},
+            columns={})
+        cfg.load()
+        if nfiles:
+            cfg.filter_dataset(nfiles)
+        runner = processor.Runner(executor=processor.IterativeExecutor(status=False), chunksize=1000,
+                                  schema=NanoAODSchema, format="root")
+        return runner(cfg.filesets, treename="Events", processor_instance=cfg.processor_instance)
+
+    files = []
+    for i, n in enumerate((600, 900)):
+        pt = np.where(np.arange(n) % 3 == 0, 50.0, 10.0).astype(np.float32)  # 1/3 passes the skim
+        ones = ak.unflatten(np.ones(n, np.float32), np.ones(n, int))
+        jets = {"pt": ak.unflatten(pt, np.ones(n, int)), "eta": ones, "phi": ones, "mass": ones}
+        files.append(str(tmp_path / f"input_{i}.root"))
+        with uproot.recreate(files[-1]) as f:
+            f["Events"] = {"Jet": ak.zip(jets), "event": np.arange(n, dtype=np.uint64),
+                           "run": np.ones(n, np.uint32), "luminosityBlock": np.ones(n, np.uint32),
+                           "genWeight": np.where(np.arange(n) % 5 == 0, -70.0, 70.0).astype(np.float32)}
+
+    skim = run(write_definition("input", files, 1500), skimdir=str(tmp_path / "skim"))
+    skimmed = tmp_path / "skimmed.json"
+    save_skimed_dataset_definition(skim, str(skimmed))
+    if not limit_files:
+        definition = json.loads(skimmed.read_text())
+        definition["TT_2018"]["files"] = definition["TT_2018"]["files"][:1]
+        skimmed.write_text(json.dumps(definition))
+
+    on_skim = run(skimmed, nfiles=1 if limit_files else None)
+    direct = run(write_definition("first", files[:1], 600))
+
+    def total(out):
+        return out["variables"]["n"]["TT"]["TT_2018"][{"cat": "baseline", "variation": "nominal"}].sum(flow=True).value
+
+    assert total(on_skim) == pytest.approx(total(direct), rel=1e-6)
+    for key in ("sum_genweights", "sum_signOf_genweights"):
+        assert on_skim[key]["TT_2018"] == pytest.approx(direct[key]["TT_2018"], rel=1e-6)
+    assert type(on_skim["sum_signOf_genweights"]["TT_2018"]) is type(direct["sum_signOf_genweights"]["TT_2018"])

@@ -218,8 +218,6 @@ def test_skim_definition_without_stored_totals_warns_or_closes(sample, skimmed, 
     assert warned or closes
 
 
-@pytest.mark.xfail(strict=True, reason="BUG-001: the stored pre-skim sum of the whole dataset replaces the sum "
-                                        "of the part processed")
 def test_part_of_a_skim_is_normalised_to_its_own_input(sample, skimmed):
     """Processing only the skimmed files of tt_1 must give the analysis of tt_1 alone."""
     part = json.loads(json.dumps(skimmed["definition"]))

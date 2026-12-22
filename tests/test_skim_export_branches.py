@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 import uproot
 from coffea.nanoevents import NanoAODSchema, NanoEventsFactory
+from coffea.nanoevents.mapping import UprootSourceMapping
 
 from pocket_coffea.utils import skim
 from pocket_coffea.utils.skim import uproot_writeable
@@ -161,3 +162,31 @@ def test_export_releases_the_arrays_it_read(tmp_path):
     assert keys() == before
     # the events are still usable afterwards: the branches are read again
     assert ak.to_list(events.Jet.pt) == ak.to_list(skimmed(tmp_path / "in.root").Jet.pt)
+
+
+def test_branches_read_by_the_export_are_not_kept(tmp_path, monkeypatch):
+    """The same as above seen from the file reads, so that it also holds with awkward 2,
+    where a lazy array keeps what it read and there is no cache to look at."""
+    make_input(tmp_path / "in.root")
+    read = []
+    extract_column = UprootSourceMapping.extract_column
+
+    def recorded(self, columnhandle, *args, **kwargs):
+        read.append(columnhandle.name)
+        return extract_column(self, columnhandle, *args, **kwargs)
+
+    monkeypatch.setattr(UprootSourceMapping, "extract_column", recorded)
+    events = skimmed(tmp_path / "in.root")
+    ak.to_list(events.Muon.eta)  # read before the export: stays in memory
+    export(events, tmp_path / "skim.root")
+    assert {"Jet_pt", "GenPart_pdgId", "PV_npvsGood"} <= set(read)
+
+    reference = skimmed(tmp_path / "in.root")
+    expected = [ak.to_list(a) for a in (reference.Jet.pt, reference.GenPart.pdgId, reference.PV.npvsGood)]
+    read.clear()
+    assert [ak.to_list(a) for a in (events.Jet.pt, events.GenPart.pdgId, events.PV.npvsGood)] == expected
+    # kept arrays would not be read from the file again
+    assert {"Jet_pt", "GenPart_pdgId", "PV_npvsGood"} <= set(read)
+    read.clear()
+    ak.to_list(events.Muon.eta)
+    assert "Muon_eta" not in read

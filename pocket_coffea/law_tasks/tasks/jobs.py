@@ -9,6 +9,7 @@ law then submits, polls, resubmits failed jobs (``--retries``) and shows their s
 import contextlib
 import cProfile
 import json
+import logging
 import os
 import shutil
 import socket
@@ -40,6 +41,11 @@ JOBS_RECORD = "jobs.json"
 BOOTSTRAP_FILE = Path(__file__).resolve().parent.parent / "bootstrap.sh"
 
 logger = law.logger.get_logger(__name__)
+# law gives a logger without an entry in law.cfg's [logging] section the level of its
+# own, WARNING by default, which would hide these tasks' progress lines (datasets reused,
+# Profile's measures, the space the jobs need, HaddSkims' rounds). An entry still decides
+if law.config.Config.instance().get_expanded("logging", __name__, None) is None:
+    logger.setLevel(logging.INFO)
 
 
 def executor_parameter():

@@ -38,6 +38,29 @@ def _executor_worker_count(executor, run_options):
     return 1 if executor == "iterative" else int(run_options.get("scaleout", 1))
 
 
+def group_filesets(filesets, group_samples, years):
+    """Split the filesets into the groups processed one by one with --process-separately.
+
+    Each group of ``group_samples`` ({group: [samples]}) gives one entry per
+    data-taking period, named ``<group>_<year>``, holding the datasets of its
+    samples in that period. Every dataset that is in no group is an entry of its own.
+    """
+    filesets_groups = {}
+    filesets_to_group = filesets.copy()
+    for era in years:
+        for group, samples_to_group in group_samples.items():
+            fileset_ = {}
+            for dataset, files in filesets.items():
+                if files["metadata"]["sample"] in samples_to_group and files["metadata"]["year"]==era:
+                    fileset_[dataset] = filesets_to_group.pop(dataset)
+            if len(fileset_) > 0:
+                filesets_groups[group+'_'+era] = fileset_
+    # Adding the remaining datasets that were not grouped
+    for dataset, files in filesets_to_group.items():
+        filesets_groups[dataset] = {dataset:files}
+    return filesets_groups
+
+
 def _resolve_local_chunksize(chunksize_cfg, filesets):
     """Resolve a mapping to one scalar accepted by Coffea's Runner."""
     if not isinstance(chunksize_cfg, Mapping):
@@ -388,20 +411,7 @@ def run(cfg,  custom_run_options, fileset, outputdir, test, limit_files, limit_s
             logging.info(f"Grouping samples configuration: {run_options['group-samples']}")
             # Group samples together during processing with a list specified in the run_options
             # Once a dataset is grouped, it is removed from the list of datasets to be processed to avoid double processing
-            filesets_groups = {}
-            filesets_to_group = filesets_to_run.copy()
-
-            for era in config.years:
-                for group, samples_to_group in run_options["group-samples"].items():
-                    fileset_ = {}
-                    for dataset, files in filesets_to_run.items():
-                        if files["metadata"]["sample"] in samples_to_group and files["metadata"]["year"]==era:
-                            fileset_[dataset] = filesets_to_group.pop(dataset)
-                    if len(fileset_) > 0:
-                        filesets_groups[group+'_'+era] = fileset_
-            # Adding the remaining datasets that were not grouped
-            for dataset, files in filesets_to_group.items():
-                filesets_groups[dataset] = {dataset:files}
+            filesets_groups = group_filesets(filesets_to_run, run_options["group-samples"], config.years)
 
             print("All datasets to process:", filesets_groups.keys())
         else:

@@ -24,8 +24,16 @@ def filter_variables(out, patterns):
         out["variables"] = {k: v for k, v in out["variables"].items() if any(fnmatch(k, p) for p in patterns)}
     return out
 
+def load_filtered(f, variables=None, exclude_datasets=None):
+    '''Load one output file, keeping only the histograms matching `variables` and
+    removing every entry of the datasets in `exclude_datasets`.'''
+    out = filter_variables(load(f), variables)
+    if exclude_datasets:
+        remove_datasets_from_output(out, exclude_datasets)
+    return out
+
 def merge_group_reduction(output_files, N_reduction=5, cachedir="merge_cache", max_mem_gb=8, verbose=False, variables=None,
-                          type_checker=None):
+                          exclude_datasets=None, type_checker=None):
     # Each output is compared with the types seen so far before it is accumulated
     if type_checker is None:
         type_checker = TypeChecker()
@@ -40,7 +48,9 @@ def merge_group_reduction(output_files, N_reduction=5, cachedir="merge_cache", m
                 if verbose:
                     filesize = sum([os.path.getsize(f) for f in batch])/1024**3
                     print(f"File size (on disk) to load: {filesize:.3f} GB")
-                loaded_batch = [filter_variables(load(f), variables) for f in batch]
+                # The excluded datasets are removed before the type check: their
+                # entries are dropped anyway and must not stop the merge
+                loaded_batch = [load_filtered(f, variables, exclude_datasets) for f in batch]
                 for f, out in zip(batch, loaded_batch):
                     type_checker.check_or_raise(out, f)
                 batch_acc = accumulate(loaded_batch)
@@ -230,14 +240,23 @@ def merge_outputs(inputfiles, outputfile, jobs_config=None, force=False, replace
             print("[red]No input files provided nor job configuration file[/]")
             exit(1)
         jobs_list = job_config['jobs_list']
+        exclude_datasets = None
         if exclude_samples:
             excl = set(exclude_samples)
-            job_samples = lambda job: {ds["metadata"]["sample"] for ds in (job.get("filesets") or {}).values()}
-            kept = {n: j for n, j in jobs_list.items() if not (job_samples(j) & excl)}
-            mixed = [n for n in jobs_list if n not in kept and job_samples(jobs_list[n]) - excl]
+            job_datasets = lambda job: set((job.get("filesets") or {}).keys())
+            exclude_datasets = {name for job in jobs_list.values()
+                                for name, ds in (job.get("filesets") or {}).items()
+                                if ds["metadata"]["sample"] in excl}
+            # A job is dropped only if every dataset it holds is excluded. A job that
+            # also holds other samples (the boundary jobs of a uniform split) is kept,
+            # and the excluded datasets are removed from its output when it is loaded.
+            kept = {n: j for n, j in jobs_list.items()
+                    if not job_datasets(j) or job_datasets(j) - exclude_datasets}
+            mixed = [n for n, j in kept.items() if job_datasets(j) & exclude_datasets]
             print(f"[yellow]Excluding samples {sorted(excl)}: dropping {len(jobs_list) - len(kept)} of {len(jobs_list)} jobs.[/]")
             if mixed:
-                print(f"[red]{len(mixed)} dropped job(s) also contain non-excluded samples (uniform split): {mixed}[/]")
+                print(f"[yellow]{len(mixed)} job(s) also hold other samples and are kept; the datasets of the "
+                      f"excluded samples are removed from their outputs: {mixed}[/]")
             if not kept:
                 print("[red]No jobs left after --exclude-samples.[/]")
                 exit(1)
@@ -335,7 +354,8 @@ def merge_outputs(inputfiles, outputfile, jobs_config=None, force=False, replace
                 cache_dir = os.path.join(os.path.abspath(job_config['output_dir']), "merge_cache")
             if suff:
                 cache_dir += f"_{suff}"
-            total_output = merge_group_reduction(this_output_files, N_reduction=N_reduction, cachedir=cache_dir, max_mem_gb=max_mem_gb, verbose=verbose, variables=variables)
+            total_output = merge_group_reduction(this_output_files, N_reduction=N_reduction, cachedir=cache_dir, max_mem_gb=max_mem_gb, verbose=verbose, variables=variables,
+                                                 exclude_datasets=exclude_datasets)
             
             # Since it was jobs, there was no postprocessing
             # we do it now after merging all the output
@@ -462,7 +482,8 @@ def merge_outputs(inputfiles, outputfile, jobs_config=None, force=False, replace
     type=str,
     default=None,
     help="Samples to exclude from the merge (comma separated). Only with -jc: jobs "
-         "whose filesets contain any of these samples are skipped.",
+         "that hold only these samples are skipped, and their datasets are removed "
+         "from the outputs of jobs that also hold other samples.",
 )
 
 @click.option(

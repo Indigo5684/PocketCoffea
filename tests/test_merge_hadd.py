@@ -90,3 +90,110 @@ def test_merge_outputs_loads_each_file_once(tmp_path, monkeypatch):
 
     # The type check runs on the outputs loaded for the merge: no second reading
     assert sorted(calls) == files
+
+
+def _write_jobs_dir(tmp_path, jobs):
+    """A jobs directory as the manual-job executors write it: one output per job and a
+    jobs_config.yaml whose filesets carry each dataset's sample."""
+    import types
+    import cloudpickle
+    import yaml
+    from coffea.util import save
+
+    samples = {"DATA_2018_EraA": "DATA", "QCD_2018": "QCD"}
+    jobs_list = {}
+    for i, events in enumerate(jobs):
+        out = str(tmp_path / f"output_job_{i}.coffea")
+        save({"cutflow": {"initial": dict(events)}, "sum_genweights": {d: float(n) for d, n in events.items()}}, out)
+        jobs_list[f"job_{i}"] = {"output_file": out,
+                                 "filesets": {d: {"metadata": {"sample": samples[d]}} for d in events}}
+    cfg = types.SimpleNamespace(save_skimmed_files=False,
+                                processor_instance=types.SimpleNamespace(postprocess=lambda acc: acc))
+    with open(tmp_path / "config.pkl", "wb") as f:
+        cloudpickle.dump(cfg, f)
+    with open(tmp_path / "jobs_config.yaml", "w") as f:
+        yaml.safe_dump({"job_dir": str(tmp_path), "output_dir": str(tmp_path),
+                        "config_pkl_total": str(tmp_path / "config.pkl"), "jobs_list": jobs_list}, f)
+
+
+def test_merge_exclude_samples_keeps_other_samples_of_mixed_jobs(tmp_path):
+    # BUG-011: job_1 is the boundary job of a uniform split and holds DATA and QCD.
+    # Excluding QCD dropped it whole, losing 400 of the 1000 DATA events.
+    import pocket_coffea.scripts.merge_outputs as mo
+    from coffea.util import load
+
+    _write_jobs_dir(tmp_path, [{"DATA_2018_EraA": 600},
+                               {"DATA_2018_EraA": 400, "QCD_2018": 100},
+                               {"QCD_2018": 900}])
+    merged = str(tmp_path / "merged.coffea")
+    mo.merge_outputs([], merged, jobs_config=str(tmp_path), exclude_samples=["QCD"], max_mem_gb=64)
+
+    out = load(merged)
+    assert out["cutflow"]["initial"] == {"DATA_2018_EraA": 1000}
+    assert out["sum_genweights"] == {"DATA_2018_EraA": 1000.0}
+
+
+def test_merge_exclude_samples_skips_jobs_with_only_excluded_samples(tmp_path, monkeypatch):
+    import pocket_coffea.scripts.merge_outputs as mo
+
+    _write_jobs_dir(tmp_path, [{"DATA_2018_EraA": 600},
+                               {"DATA_2018_EraA": 400, "QCD_2018": 100},
+                               {"QCD_2018": 900}])
+    loaded = []
+    real_load = mo.load
+    monkeypatch.setattr(mo, "load", lambda f: loaded.append(f) or real_load(f))
+    mo.merge_outputs([], str(tmp_path / "merged.coffea"), jobs_config=str(tmp_path),
+                     exclude_samples=["QCD"], max_mem_gb=64)
+    assert sorted(f.rsplit("/", 1)[1] for f in loaded) == ["output_job_0.coffea", "output_job_1.coffea"]
+
+
+def _write_mixed_jobs_dir(tmp_path, sumw):
+    """Like `_write_jobs_dir`, but `sumw` gives the sum_genweights value of each dataset
+    of each job as is, so that a test can give the same dataset different types."""
+    import types
+    import cloudpickle
+    import yaml
+    from coffea.util import save
+
+    samples = {"DATA_2018_EraA": "DATA", "QCD_2018": "QCD"}
+    jobs_list = {}
+    for i, job in enumerate(sumw):
+        out = str(tmp_path / f"output_job_{i}.coffea")
+        save({"sum_genweights": dict(job)}, out)
+        jobs_list[f"job_{i}"] = {"output_file": out,
+                                 "filesets": {d: {"metadata": {"sample": samples[d]}} for d in job}}
+    cfg = types.SimpleNamespace(save_skimmed_files=False,
+                                processor_instance=types.SimpleNamespace(postprocess=lambda acc: acc))
+    with open(tmp_path / "config.pkl", "wb") as f:
+        cloudpickle.dump(cfg, f)
+    with open(tmp_path / "jobs_config.yaml", "w") as f:
+        yaml.safe_dump({"job_dir": str(tmp_path), "output_dir": str(tmp_path),
+                        "config_pkl_total": str(tmp_path / "config.pkl"), "jobs_list": jobs_list}, f)
+
+
+def test_merge_exclude_samples_type_check_ignores_excluded_datasets(tmp_path):
+    # Two mixed jobs whose QCD entries differ in type. The type check runs on the
+    # outputs after the excluded datasets are removed, so excluding QCD merges.
+    import pocket_coffea.scripts.merge_outputs as mo
+    from coffea.util import load
+
+    _write_mixed_jobs_dir(tmp_path, [{"DATA_2018_EraA": 600.0, "QCD_2018": 100},
+                                     {"DATA_2018_EraA": 400.0, "QCD_2018": 50.0}])
+    merged = str(tmp_path / "merged.coffea")
+    mo.merge_outputs([], merged, jobs_config=str(tmp_path), exclude_samples=["QCD"], max_mem_gb=64)
+    assert load(merged)["sum_genweights"] == {"DATA_2018_EraA": 1000.0}
+
+
+@pytest.mark.parametrize("exclude, sumw", [
+    # without --exclude-samples the QCD mismatch stops the merge
+    (None, [{"DATA_2018_EraA": 600.0, "QCD_2018": 100}, {"DATA_2018_EraA": 400.0, "QCD_2018": 50.0}]),
+    # a mismatch in a dataset that is kept still stops it
+    (["QCD"], [{"DATA_2018_EraA": 600.0, "QCD_2018": 100.0}, {"DATA_2018_EraA": 400, "QCD_2018": 50.0}]),
+])
+def test_merge_exclude_samples_type_check_still_catches_kept_datasets(tmp_path, exclude, sumw):
+    import pocket_coffea.scripts.merge_outputs as mo
+
+    _write_mixed_jobs_dir(tmp_path, sumw)
+    with pytest.raises(TypeError, match="Type mismatch"):
+        mo.merge_outputs([], str(tmp_path / "merged.coffea"), jobs_config=str(tmp_path),
+                         exclude_samples=exclude, max_mem_gb=64)

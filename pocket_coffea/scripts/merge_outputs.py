@@ -199,6 +199,19 @@ def append_configs(c1, c2):
             
     return c1
 
+def warn_if_job_outputs(inputfiles):
+    '''Warn when explicit input files look like the outputs of manual jobs, which should be
+    merged with -jc: a merge by file list does not check that every job is done.'''
+    job_outputs = [f for f in inputfiles if fnmatch(os.path.basename(f), "output_job_*.coffea")]
+    if not job_outputs:
+        return
+    jobs_configs = sorted({os.path.dirname(c) for f in job_outputs
+                           for c in glob(os.path.join(os.path.dirname(os.path.abspath(f)), "*", "jobs_config.yaml"))})
+    jobs_dir = jobs_configs[0] if len(jobs_configs) == 1 else "<jobs dir>"
+    print(f"[yellow]{len(job_outputs)} input file(s) are job outputs (output_job_*.coffea). Merge them with "
+          f"[b]merge-outputs -jc {jobs_dir}[/b]: a merge by file list does not check that every job is done, "
+          f"merges any older output that matches, and is postprocessed only with -cfg.[/]")
+
 def merge_outputs(inputfiles, outputfile, jobs_config=None, force=False, replace=False, N_reduction=5, max_mem_gb=None, cache_dir=None, verbose=False, skip_check=False, mark_failed=False, configurator=None, skip_initial_events_check_datasets=None, exclude_samples=None, variables=None):
     '''Merge coffea output files. Raises MergeError if the merge cannot be done or is not finished.'''
     # Initialised so the "no inputs and no -jc" branch below can test it without
@@ -245,6 +258,7 @@ def merge_outputs(inputfiles, outputfile, jobs_config=None, force=False, replace
     ninput = len(inputfiles)
     if ninput > 0:       
         print(f"[blue]Merging files into {outputfile}[/]")
+        warn_if_job_outputs(inputfiles)
         if ninput < 100:
             print(sorted(inputfiles))
         else:
@@ -305,6 +319,14 @@ def merge_outputs(inputfiles, outputfile, jobs_config=None, force=False, replace
 
             print(f"Applying postprocessing...")
             total_out = allconfigurators.processor_instance.postprocess(total_out)
+
+            # Skim outputs: check the number of initial events and write the skimmed
+            # dataset definition, as the -jc branch does
+            if getattr(allconfigurators, "save_skimmed_files", False):
+                skim_definition = os.path.join(os.path.dirname(os.path.abspath(outputfile)), "skimmed_dataset_definition.json")
+                print(f"[blue]Saving skimmed dataset definition to {skim_definition}[/]")
+                save_skimed_dataset_definition(total_out, skim_definition,
+                                               skip_initial_events_check_datasets=skip_initial_events_check_datasets)
         else:
             print("No configurator specified (-cfg); merging without postprocessing.")
 

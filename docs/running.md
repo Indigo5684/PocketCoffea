@@ -316,10 +316,11 @@ When running with `--process-separately`, any dataset or group that fails during
 ["dataset_A", "group_XYZ_2018"]
 ```
 
-A warning is printed at the end of the run to indicate how many jobs failed:
+The other datasets are still processed and their outputs saved. The run then ends with an error and exit status 1, so a
+script doesn't go on to merge an incomplete set of outputs:
 
 ```
-WARNING: 2 job(s) failed. Failed jobs saved to output/failed_jobs.json
+ERROR: 2 job(s) failed: dataset_A, group_XYZ. Failed jobs saved to output/failed_jobs.json. To process only these, run the same command with --resubmit-failed.
 ```
 
 To resubmit only the failed jobs without re-running the successful ones, use the `--resubmit-failed` flag together with `--process-separately`:

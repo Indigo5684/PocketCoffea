@@ -1,8 +1,8 @@
+import dataclasses
 from dataclasses import dataclass
 import inspect
 import awkward as ak
 import numpy as np
-import copy
 from collections.abc import Callable
 from collections import defaultdict
 
@@ -56,6 +56,32 @@ def check_duplicate_weights(sample, weights_conf):
             places_incl + [("the subsample's inclusive weights", sub_conf["inclusive"])],
             bycat_groups + [("the subsample's bycategory weights", sub_conf["bycategory"])],
         )
+
+
+def _copy_array(array):
+    """A copy of the values of a weight array.
+
+    Not copy.deepcopy: it also copies what the array refers to. Under awkward 2 the attrs of an
+    array taken from NanoEvents hold the events factory with its uproot files, so deep-copying the
+    weights took most of the processing time of a chunk."""
+    if array is None:
+        return None
+    if isinstance(array, ak.Array):
+        return ak.to_numpy(array, allow_missing=True).copy()
+    return np.array(array, copy=True)
+
+
+def _copy_weight_data(out):
+    """A WeightData or WeightDataMultiVariation with copies of its arrays (see _copy_array)."""
+    if isinstance(out, WeightDataMultiVariation):
+        return dataclasses.replace(
+            out, nominal=_copy_array(out.nominal), variations=list(out.variations),
+            up=None if out.up is None else [_copy_array(a) for a in out.up],
+            down=None if out.down is None else [_copy_array(a) for a in out.down])
+    if isinstance(out, WeightData):
+        return dataclasses.replace(out, nominal=_copy_array(out.nominal),
+                                   up=_copy_array(out.up), down=_copy_array(out.down))
+    return out
 
 
 class WeightsManager:
@@ -216,21 +242,21 @@ class WeightsManager:
                 raise ValueError("The WeightWrapper must return a WeightData or WeightDataMultiVariation object")
 
             # coffea divides the up and down arrays by the nominal one in place: pass copies of
-            # them, because the output is reused by other categories and can be a view of the
+            # their values (_copy_array), because the output is reused by other categories and can be a view of the
             # events. The nominal array is not modified.
             if not with_variations:
                 weight_obj.add(out.name, out.nominal)
             elif isinstance(out, WeightData):
                 weight_obj.add(out.name, out.nominal,
-                               copy.deepcopy(out.up), copy.deepcopy(out.down))
+                               _copy_array(out.up), _copy_array(out.down))
                 if self._weightsObj[w].has_variations:
                     installed_modifiers.append(out.name + "Up")
                     installed_modifiers.append(out.name + "Down")
             else:
                 weight_obj.add_multivariation(out.name, out.nominal,
                                               out.variations,
-                                              [copy.deepcopy(up) for up in out.up],
-                                              [copy.deepcopy(down) for down in out.down])
+                                              [_copy_array(up) for up in out.up],
+                                              [_copy_array(down) for down in out.down])
                 installed_modifiers += [f"{out.name}_{v}{var}" for v in out.variations for var in ["Up", "Down"]]
 
             return installed_modifiers

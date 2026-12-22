@@ -1,6 +1,7 @@
 from ..calibrator import Calibrator
 import hashlib
 import numpy as np
+import re
 import vector
 import awkward as ak
 import cachetools
@@ -19,6 +20,37 @@ from pocket_coffea.lib.muon_scale_and_resolution import pt_scale, pt_resol, pt_s
 from pocket_coffea.utils.utils import get_nano_version
 import correctionlib
 from pocket_coffea.lib.correction_cache import load_correction_set
+
+# pt and mass of the jets for each JES/JER variation, e.g. pt_JES_Total_up, mass_JER_down
+_JET_VARIATION_COLUMN = re.compile(r"(pt|mass)_(JES_.+|JER.*)_(up|down)")
+
+
+def drop_jet_variation_columns(jets):
+    """Return the jets without the ``pt``/``mass`` columns of the JES and JER variations.
+
+    The other columns are shared with ``jets``, not copied, and ``jets`` is not modified."""
+    dropped = [f for f in jets.fields if _JET_VARIATION_COLUMN.fullmatch(f)]
+    if not dropped:
+        return jets
+    if not ak.__version__.startswith("1."):
+        for field in dropped:
+            jets = ak.without_field(jets, field)
+        return jets
+
+    # With awkward 1, jets[[fields]] loses the parameters of the record (its name, and so the
+    # jet methods), and there is no ak.without_field: rebuild the record itself.
+    def select(layout):
+        if not isinstance(layout, ak.layout.RecordArray):
+            return None  # go down one level, to the jets
+        keep = [k for k in layout.keys() if k not in dropped]
+        out = ak.layout.RecordArray(
+            [layout.field(k) for k in keep], keep, len(layout), parameters=layout.parameters
+        )
+        return lambda: out
+
+    out = ak._util.recursively_apply(jets.layout, select, pass_depth=False)
+    return ak._util.wrap(out, jets.behavior)
+
 
 class JetsCalibrator(Calibrator):
     """
@@ -304,7 +336,9 @@ class JetsCalibrator(Calibrator):
             # pointers in the out dict do not affect the calibrator internal state.
             # N.B: we don't just replace the pt and mass in the jets from events
             # because we want to use the collection initialized in the calibrator.
-            out[jet_coll_name] = copy.copy(jets)
+            # The columns of all the variations stay in the calibrator, where apply_variation
+            # reads them: on the jets, every sorting and selection would copy all of them.
+            out[jet_coll_name] = copy.copy(drop_jet_variation_columns(jets))
             
         # Adapt pt and mass to the requested variation, if it is handled by this
         # calibrator. For the nominal and for variations owned by other calibrators the

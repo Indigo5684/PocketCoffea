@@ -1470,6 +1470,12 @@ cfg = Configurator(
 Each chunk writes its arrays under `./columns/...`, organized by sample and category,
 instead of being kept in memory until the end of the job.
 
+With `condor@lxplus`, a relative path is written in the job's scratch directory and copied
+to the output directory when the job ends (here to `<output>/columns/...`); a failed copy
+marks the job failed. An absolute path or a `root://` URL is written by the jobs directly
+and not copied. On EOS, give a `root://` URL (e.g. `root://eosuser.cern.ch//eos/user/...`),
+so that the jobs write over XRootD rather than through the `/eos` mount of the batch node.
+
 ## Delayed branches (lazy event variables)
 
 Sometimes a derived per-event quantity is needed in cuts, weights or histograms but you

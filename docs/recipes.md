@@ -1,5 +1,5 @@
 # HOW-TOs for common tasks
-:::{alert}
+:::{note}
 Page under construction! Come back for more common analysis steps recipes.
 :::
 
@@ -185,9 +185,9 @@ Follow these instructions to skim the files on EOS:
 
 3. Check the status of the jobs with `pocket-coffea check-jobs -j jobs-dir/skim`.  Optionally activate the automatic resubmitting option to resubmit failed jobs. 
 
-4. Merge the per-job `.coffea` outputs into a single file with `merge-outputs`:
-   ```
-   merge-outputs output_skim_config/output_job_*.coffea -o output_total.coffea
+4. Merge the per-job `.coffea` outputs into a single file with `merge-outputs`, giving it the jobs directory:
+   ```bash
+   pocket-coffea merge-outputs -jc jobs-dir/skim -o output_total.coffea
    ```
    This step is **mandatory**, not optional: each skim job writes a `.coffea` file
    carrying the cutflow and, crucially, the `sum_genweights` of the chunks it processed.
@@ -195,11 +195,15 @@ Follow these instructions to skim the files on EOS:
    **0 events** (an event-less chunk still contributes to the generator-weight sum used for
    the cross-section normalization downstream). The skimmed ROOT files alone do not carry
    this information, so without the merge the normalization of the skimmed dataset would be
-   wrong. The resulting `output_total.coffea` is the input to the next step.
+   wrong. With `-jc`, `merge-outputs` also checks that every job is done, applies the
+   postprocessing (which fills the `datasets_metadata` that the next step reads) and writes
+   `skimmed_dataset_definition.json` in the output directory. The resulting
+   `output_total.coffea` is the input to the next step.
    :::{warning}
-   Merge the **raw** `output_job_*.coffea` files in a single `merge-outputs` call. Re-merging
-   an already-merged file double-rescales the histograms (the `sum_genweights` is not reset
-   between passes), so never feed a merged output back into `merge-outputs`.
+   Merge the raw job outputs with `-jc`. A merge of explicit files (`output_job_*.coffea`) is
+   not postprocessed unless a configurator is passed with `-cfg`, and `hadd-skimmed-files`
+   then stops with `KeyError: 'by_dataset'`. Postprocess only once: passing `-cfg` when merging
+   files that are already postprocessed rescales their histograms a second time.
    :::
    :::{tip}
    To re-run only a few datasets and substitute them into an existing merge, use
@@ -207,21 +211,27 @@ Follow these instructions to skim the files on EOS:
    appears in the remaining (incoming) files is removed from the base before merging, so the
    newer files *replace* rather than *sum with* the base content. For example
    `merge-outputs base.coffea rerun_datasetX_job_*.coffea -o output_total.coffea --replace -f`.
-   As above, use raw (un-postprocessed) outputs and make sure the configurator picked up for
-   postprocessing knows every dataset that survives the replacement.
+   Use raw (un-postprocessed) outputs and pass `-cfg` with the configurator that
+   `jobs_config.yaml` names under `config_pkl_total`, so that the result is postprocessed; it
+   must know every dataset that survives the replacement.
    :::
 
 5. Once done, we usually do an hadd to sum all the small files produced by each saved chunk. An utility script to compute the groups and correctly hadd them is available `pocket-coffea hadd-skimmed-files -fl ../output_total.coffea -o root://eoscms.cern.ch//eos/cms/store/group/phys_higgs/ttHbb/Run3_dileptonic_skim_hadd -e 400000 --dry  -s 6 `
    this script creates some files to be able to send out jobs that runs the hadd for each group of files. Note that it reads the merged `output_total.coffea` produced in the previous step, so the per-chunk event counts and `sum_genweights` are taken from there.
 
-6. From all this process you will get out at the end an updated `dataset_definition_file.json` to be used in your analysis config.
+6. From all this process you get two dataset definitions to use in your analysis config:
+   `skimmed_dataset_definition_hadd.json`, written by `hadd-skimmed-files` in the directory it is run from, with the hadded
+   files, and `skimmed_dataset_definition.json`, written by `merge-outputs -jc` in the output directory, with the
+   skimmed files before the hadd.
 
 ### Minimal skimming configuration
 
 Skimming is enabled simply by setting `save_skimmed_files` on the `Configurator` to an
 output folder (local path or `root://…` EOS URL). The skim cuts in the `skim` list define
-which events are written; everything downstream (preselections, categories, …) is still
-declared but is only used if you keep processing after the skim:
+which events are written. Preselections, categories, histograms and so on are still
+declared, but the processor stops once the skimmed chunk is written (see
+[Skim modes](#skim-modes)); in the `presel_any_variation` mode the preselections also decide
+which events are written:
 
 ```python
 cfg = Configurator(
@@ -243,119 +253,6 @@ output holding the cutflow and the `sum_genweights` of every chunk it processed 
 chunks that skimmed 0 events); these must be combined with `merge-outputs` — see step 4 of
 the [workflow above](#skimming-events) — to get the correct normalization of the skimmed
 dataset.
-
-### Skim modes
-
-When `save_skimmed_files` is set, **which events get written** is governed by the
-`skim_mode` entry of `workflow_options`. Two modes are available; both *short-circuit* the
-processing — once the skimmed chunk is exported the processor returns immediately and does
-**not** fill histograms or columns.
-
-| `skim_mode` | events written | calibration / preselection run? |
-|---|---|---|
-| `"skim"` *(default)* | events passing the `skim` cuts | no — cuts evaluated on raw NanoAOD only |
-| `"presel_any_variation"` | events passing the `preselections` in **at least one** calibration variation | yes — but only to build the selection mask |
-
-#### `skim_mode: "skim"` (default)
-
-This is the standard skim: the cuts in the `skim` list are evaluated on the **raw NanoAOD**
-(before any object correction) and every event that passes is exported. No calibrators and
-no preselections are run, so the skim is fast and depends only on uncorrected quantities.
-This is the mode used by the [minimal configuration above](#minimal-skimming-configuration)
-— you do not need to set `skim_mode` explicitly.
-
-Use it when your skim selection can be expressed purely on raw branches (trigger bits,
-golden JSON, event flags, raw-jet/lepton multiplicities, …). It is the right choice for the
-first-pass reduction of a large dataset.
-
-#### `skim_mode: "presel_any_variation"`
-
-In this mode the skim is **systematic-aware**: an event is kept if it passes the
-`preselections` in *any* active calibration variation. For example an event that fails the
-nominal jet selection but enters it after a JES Up shift is still written, so the skimmed
-files remain valid inputs for a later systematics analysis.
-
-```python
-cfg = Configurator(
-    ...
-    workflow_options = {"skim_mode": "presel_any_variation"},
-
-    skim = [get_nPVgood(1), eventFlags, get_HLTsel()],   # loose, on raw NanoAOD
-    save_skimmed_files = "./skim_presel_any/",
-
-    preselections = [get_nObj_min(5, minpt=30., coll="JetGood")],  # tighter, on calibrated objects
-
-    calibrators = default_calibrators_sequence,
-    variations = {
-        "weights": {"common": {"inclusive": [], "bycategory": {}}, "bysample": {}},
-        "shape":   {"common": {"inclusive": ["jet_calibration"]}, "bysample": {}},
-    },
-    ...
-)
-```
-
-Internally the processor first applies the `skim` cuts, then runs the calibration loop as a
-*dry run*: for every variation it applies the object preselection and computes the
-preselection mask **without filtering events**, accumulating the logical OR of all the
-per-variation masks. The combined mask is finally applied to the (uncalibrated) post-skim
-events, which are then exported. The set of variations considered is exactly the one
-declared in `variations["shape"]` together with the nominal pass.
-
-Use this mode when the events you ultimately want are defined by a selection on
-**calibrated** objects (jets after JEC/JER, etc.) and you must not lose events that only
-enter the selection under a systematic shift.
-
-:::{warning}
-`skim_mode` only has an effect when `save_skimmed_files` is configured. Setting it without
-`save_skimmed_files` triggers a warning and is ignored — the processor then runs the normal
-analysis (calibration, preselection, histograms) rather than skimming.
-:::
-
-### hadd the skimmed files
-
-The skim produces many small per-chunk files. `hadd-skimmed-files` computes sensible
-groups and writes out the jobs to merge them:
-
-```bash
-pocket-coffea hadd-skimmed-files -fl output_total.coffea \
-    -o root://eoscms.cern.ch//eos/cms/store/group/.../skim_hadd \
-    -e 400000 -s 6 --dry
-```
-
-After the hadd jobs have run, validate the result with `--check`. This does *not* run hadd
-again — it rebuilds the expected workload and verifies, for each output file, that it
-exists, opens, has an `Events` tree, and that `GetEntries()` matches the expected sum of
-`nskimmed_events`. Any failures are written to `hadd_failed.json` / `.txt` together with a
-resubmission `.sub` file:
-
-```bash
-pocket-coffea hadd-skimmed-files -fl output_total.coffea \
-    -o root://eoscms.cern.ch//eos/cms/store/group/.../skim_hadd --check
-```
-
-### Minimal skimming configuration
-
-Skimming is enabled simply by setting `save_skimmed_files` on the `Configurator` to an
-output folder (local path or `root://…` EOS URL). The skim cuts in the `skim` list define
-which events are written; everything downstream (preselections, categories, …) is still
-declared but is only used if you keep processing after the skim:
-
-```python
-cfg = Configurator(
-    ...
-    skim = [
-        get_nPVgood(1), eventFlags, goldenJson,
-        get_HLTsel(),
-        get_nObj_min(2, minpt=20., coll="Jet"),   # at least 2 raw jets
-    ],
-    save_skimmed_files = "./skim/",
-    ...
-)
-```
-
-Each processed chunk produces one ROOT file under `save_skimmed_files`. The generator
-weight sum is rescaled (`skimRescaleGenWeight`) so cross sections still match once the
-skimmed files are used as inputs downstream.
 
 ### Skim modes
 
@@ -850,7 +747,7 @@ from pocket_coffea.lib.calibrators.common.common import default_calibrators_sequ
 
 cfg = Configurator(
     ...
-    calibrators = default_calibrators_sequence,   # JetsCalibrator, METCalibrator, ElectronsScaleCalibrator, ...
+    calibrators = default_calibrators_sequence,   # Jets, HEM2018, ElectronsScale, Muons, MET calibrators
     variations = {
         "weights": {"common": {"inclusive": [...]}},
         "shape":   {"common": {"inclusive": ["jet_calibration"]}},
@@ -895,11 +792,11 @@ Here we describe how to apply certain corrections recommended by CMS POGs.
 ### MET-xy
 From a purely physical point of view, the distribution of the $\phi$-component of the missing transverse momentum (a.k.a. MET) should be uniform due to rotational symmetry. However, for a variety of detector-related reasons, the distribution is not uniform in practice, but shows a sinus-like behavior. To correct this behavior, the x- and y-component of the MET can be altered in accordance to the recommendation of JME. In the PocketCoffea workflow, these corrections can be applied using the `met_xy_correction()` function:
 
-```
+```python
 from pocket_coffea.lib.jets import met_xy_correction
-met_pt_corr, met_phi_corr = met_xy_correction(self.params, self.events, self._year, self._era)
-```  
-Note, that this shift also alters the $p_\mathrm{T}$ component! Also, the corrections are only implemented for Run2 UL (thus far).
+met_pt_corr, met_phi_corr = met_xy_correction(self.params, self.events, "MET", self._year, self._era)
+```
+The third argument is the name of the MET collection to correct (`"MET"` in Run 2 NanoAOD). Note, that this shift also alters the $p_\mathrm{T}$ component! Also, the corrections are only implemented for Run2 UL (thus far).
 
 ### Jet calibration configuration
 
@@ -1079,9 +976,9 @@ The user can also enable only some of the variations for different data taking p
 
 ```yaml
 jets_calibration:
-  variations:
-    2022_preEE:
-      AK4PFPuppi:
+  variations:            # jet type first, then year
+    AK4PFPuppi:
+      2022_preEE:
         - JES_Total  # Only total JES uncertainty
         - JER        # JER variations
 ```
@@ -1103,15 +1000,22 @@ This will create variation with the name `AK4Jet_{variation}_[up|down]` that mer
 ToDo: better describe how this merging is done. What if AK4PFPuppi and AK4PFPuppiCustom have different up_variation for example.
 
 #### MET Recalibration
-Configure MET corrections that propagate jet calibration changes:
+The Type-1 MET recomputed by `METCalibrator`, which propagates the jet calibration changes, is configured per year in
+`met_calibration`:
 
 ```yaml
-  rescale_MET_config:
-    2022_preEE:
-      apply: True
-      MET_collection: "PuppiMET"
-      Jet_collection: "Jet"
+met_calibration:
+  2022_preEE:
+    apply_MC: True                       # recompute the Type-1 MET in simulation
+    apply_data: True                     # ... and in data
+    RawMET_collection: "RawPuppiMET"
+    MET_collection: "PuppiMET"           # collection overwritten with the result
+    CorrT1METJet_collection: "CorrT1METJet"
+    Jet_collection: "Jet"                # calibrated jets propagated to the MET
 ```
+
+See the `METCalibrator` section of the [Calibrators](./calibrators.md) page for the optional settings and for what
+happens when `apply_MC`/`apply_data` is `False`.
 
 #### Usage in Analysis
 
@@ -1120,7 +1024,7 @@ The jet calibration is typically applied automatically when using the standard c
 ```python
 from pocket_coffea.lib.calibrators.common import default_calibrators_sequence
 
-# Default sequence includes: JetsCalibrator, METCalibrator, ElectronsScaleCalibrator
+# Default sequence: JetsCalibrator, HEM2018Calibrator, ElectronsScaleCalibrator, MuonsCalibrator, METCalibrator
 calibrators = default_calibrators_sequence
 ```
 
@@ -1168,9 +1072,9 @@ However, this is not all. We also need to apply JEC and JER on the regressed jet
 
 ```yaml
 jets_calibration:
-  ...
+  # ...
   # set up collection, apply_pt_regr_MC and apply_pt_regr_Data fields
-  ...
+  # ...
 
   # Path to JERCS at CERN EOS:
   path_to_JERC_PNetReg: '/eos/cms/store/group/phys_jetmet/ExpJEC/json_files_Reg/'
@@ -1180,9 +1084,9 @@ jets_calibration:
     AK4PFPuppiPNetRegression:
       2022_preEE:
         json_path: "${jets_calibration.path_to_JERC_PNetReg}/Run3Summer22_22Sep2023/regJet_jerc.json.gz"
-	    jec_mc: Summer22_22Sep2023_V4_MC
-	    jec_data: Summer22_22Sep2023_V4_DATA
-	    jer: Summer22_22Sep2023_JRV1_MC
+        jec_mc: Summer22_22Sep2023_V4_MC
+        jec_data: Summer22_22Sep2023_V4_DATA
+        jer: Summer22_22Sep2023_JRV1_MC
         level: L1L2L3Res
 
   variations:
@@ -1388,7 +1292,7 @@ The same [warnings](#merge-regressed-and-standard-jet-pt) about `merge_collectio
 
 This example shows running on CERN lxplus and assumes a prior understanding of how to load and use an ML model with onnxruntime. For more examples see the executors in the ttHbb analysis [here](https://github.com/PocketCoffea/AnalysisConfigs/tree/main/configs/ttHbb/semileptonic/common/executors)
 
-At the time of writing, `onnxruntime` is not installed in the singularity container, which means that you will need to run with a custom environment. Instructions for this are given in [Running the analysis](./running.md)
+`onnxruntime` is installed in the PocketCoffea image; if you run in your own environment, install it there (see [Running the analysis](./running.md)).
 
 The following code is a custom executor which is meant to be filled in with details such as the path to the `model.onnx` file and options used in the `InferenceSession`.
 ```python
@@ -1466,9 +1370,12 @@ def process_extra_after_presel():
         # inputs and options
     )
 ```
-To run with the custom executor, assuming the file is called `custom_executor.py`, one replaces `--executor dask@lxplus` with `--executor-custom-setup custom_executor.py` for example:
-```
-pocket-coffea run --cfg myConfig.py -o outputDir -ro run_options.yaml --executor-custom-setup custom_executor.py
+To run with the custom executor, assuming the file is called `custom_executor.py`, keep `--executor dask@lxplus` and add
+`--executor-custom-setup custom_executor.py`. The executor name still selects the default run options (the factory above
+extends the lxplus dask factory, which needs the `dask@lxplus` defaults such as `worker-image` and `queue`), while the
+custom module replaces the site's factory:
+```bash
+pocket-coffea run --cfg myConfig.py -o outputDir -ro run_options.yaml --executor dask@lxplus --executor-custom-setup custom_executor.py
 ```
 
 Lastly, the custom executor will print a lot of `INFO` level log messages which are suppressed when running with the built-in pocket-coffea executors. To suppress these for all executors, create a file `~/.config/dask/logging.yaml` and add the following:

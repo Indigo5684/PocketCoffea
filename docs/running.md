@@ -13,7 +13,7 @@ $> pocket-coffea
 /_/    \____/\___/_/|_|\___/\__/\____/\____/_/ /_/  \___/\__,_/
 
 
-Running PocketCoffea version 0.9.11
+Running PocketCoffea version 0.10.0
 - Documentation page:  https://pocketcoffea.readthedocs.io/
 - Repository:          https://github.com/PocketCoffea/PocketCoffea
 
@@ -23,18 +23,27 @@ Run with --help option for the list of available commands
 
 The commands and their options can be explored directly with the CLI: 
 ```bash
-$> pocket-coffea  --help
+$> pocket-coffea --help
 Usage: pocket-coffea [OPTIONS] COMMAND [ARGS]...
 
 Options:
-  -v, --version BOOLEAN  Print PocketCoffea package version
-  --help                 Show this message and exit.
+  -v, --version  Print PocketCoffea package version
+  --help         Show this message and exit.
 
 Commands:
-  build-datasets      Build dataset fileset in json format
-  hadd-skimmed-files  Regroup skimmed datasets by joining different files...
-  make-plots          Plot histograms produced by PocketCoffea processors
-  run                 Run an analysis on NanoAOD files using PocketCoffea...
+  build-datasets         Build dataset fileset in json format
+  check-jobs
+  dataset-discovery-cli  CLI for interactive dataset discovery.
+  hadd-skimmed-files     Regroup skimmed datasets by joining different...
+  inspect-job            Print the content of a job...
+  make-config            Create a template for an analysis configuration...
+  make-plots
+  merge-columns          Merge chunks of exported columns.
+  merge-outputs          Merge coffea output files
+  plot-cutflow           Plot cutflow histograms from PocketCoffea output...
+  print-parameters       Print the parameters from the PocketCoffea...
+  run                    Run an analysis on NanoAOD files using...
+  split-output           Split coffea output files
 ```
 
 The `run` command is the one used to execute the analysis workflow on the datasets. This is replacing the previous
@@ -60,7 +69,7 @@ scheduling system.
 Assuming that PocketCoffea is installed (for example inside the singularity machine), to run the analysis just use the
 `pocket-coffea run` command:
 
-```bash
+```text
 $> pocket-coffea run --help
 
     ____             __        __  ______      ________
@@ -78,17 +87,22 @@ Options:
   --cfg TEXT                      Config file with parameters specific to the
                                   current run  [required]
   -ro, --custom-run-options TEXT  User provided run options .yaml file
+  --fileset FILE                  JSON fileset that replaces the one of a .pkl
+                                  config (used by condor@lxplus jobs)
   -o, --outputdir TEXT            Output folder  [required]
   -t, --test                      Run with limit 1 interactively
   -lf, --limit-files INTEGER      Limit number of files
+  -ls, --limit-samples INTEGER    Limit number of samples
   -lc, --limit-chunks INTEGER     Limit number of chunks
-  -e, --executor TEXT             Overwrite executor from config (to be used
-                                  only with the --test options)
+  -e, --executor TEXT             Overwrite executor from config (used with
+                                  --test or --timeit)
   -s, --scaleout INTEGER          Overwrite scaleout config
   -c, --chunksize INTEGER         Overwrite chunksize config
   -q, --queue TEXT                Overwrite queue config
   -ll, --loglevel TEXT            Console logging level
   -ps, --process-separately       Process each dataset separately
+  --executor-custom-setup TEXT    Python module to be loaded as custom
+                                  executor setup
   --filter-years TEXT             Filter the data taking period of the
                                   datasets to be processed (comma separated
                                   list)
@@ -98,10 +112,16 @@ Options:
                                   separated list)
   --resubmit-failed               Resubmit only failed jobs from previous run
                                   (requires failed_jobs.json)
-  --executor-custom-setup TEXT    Python module to be loaded as custom
-                                  executor setup
+  --skip-bad-files                Tell Coffea's Runner to skip files that fail
+                                  to open (xrootd timeout, missing file,
+                                  corrupted ROOT header) instead of aborting
+                                  the run. Works for every executor; for
+                                  manual-jobs executors (`condor@*`) it is
+                                  shipped to the inner job via
+                                  inner_run_options.yaml.
+  --timeit                        Measure throughput; automatically select
+                                  files and local chunks
   --help                          Show this message and exit.
-
 ```
 
 To run with a predefined executor just pass the `--executor` option string when calling the the `run` command
@@ -111,7 +131,7 @@ $> pocket-coffea run --cfg analysis_config.py -o output --executor dask@lxplus
 ```
 Have a look below for more details about the available executor setups.
 
-### Executors availability
+## Executors availability
 
 The `iterative` and `futures` executors are available everywhere as they run locally (single thread and multi-processing
 respectively).
@@ -152,27 +172,28 @@ The preconfigured executors are located in the
 The default options for the running options and different type of executors are stores in
 [`pocket_coffea/parameters/executor_options_defaults.yaml`](https://github.com/PocketCoffea/PocketCoffea/tree/main/pocket_coffea/parameters/executor_options_defaults.yaml). 
 
-For example:
+For example (the `general` and `dask@lxplus` sections):
 ```yaml
 general:
   scaleout: 1
   chunksize: 150000
   limit-files: null
   limit-chunks: null
-  retries: 20
-  tree-reduction: 20
+  retries: 10
+  tree-reduction: 10
   skip-bad-files: false
   xrootd-timeout: 60
   voms-proxy: null
   ignore-grid-certificate: false
   group-samples: null
+  starting-time: null
 
 dask@lxplus:
   scaleout: 10
   cores-per-worker: 1
-  mem-per-worker: "2GB"
+  mem-per-worker: "3GB"
   disk-per-worker: "2GB"
-  worker-image: /cvmfs/unpacked.cern.ch/gitlab-registry.cern.ch/cms-analysis/general/pocketcoffea:lxplus-el9-stable
+  worker-image: /cvmfs/unpacked.cern.ch/gitlab-registry.cern.ch/cms-analysis/general/pocketcoffea:lxplus-el9-latest
   death-timeout: "3600"
   queue: "microcentury"
   adaptive: false
@@ -180,8 +201,10 @@ dask@lxplus:
   custom-setup-commands: null
   conda-env: false
   local-virtualenv: false
-
 ```
+
+The `worker-image` default is the `lxplus-el9-latest` image: set it in your run options to the image you run the
+analysis with, so the workers use the same PocketCoffea and package versions.
 
 
 ### Executor options
@@ -248,7 +271,7 @@ In case one wants to save intermediate outputs, it is possible to run with the `
 is processed separately and an independent output `output_{dataset}.coffea` is saved for each dataset.
 
 In case several datasets need to be processed with the `--process-separately` option, there is the additional possibility to group datasets
-belonging to the same sample, process them together and save an output `output_{group}.coffea` for each group.
+belonging to the same sample, process them together and save an output `output_{group}_{year}.coffea` for each group and data-taking period.
 To group samples during processing it is sufficient to add an extra entry to the custom `run_options.yaml` file passed to `pocket-coffea run`,
 defining the dictionary `group-samples`. Each key in this dictionary corresponds to the group name, and the values of the dictionary are lists
 of samples.
@@ -277,18 +300,20 @@ group-samples:
     - "DATA_SingleEle"
     - "DATA_SingleMuon"
 ```
-and running the analysis with the command `pocket-coffea run --cfg config.py -ro run_options.yaml --process-separately`, will result in running
-the analysis processor sequentially for 7 times, saving 7 independent outputs: `output_signal.coffea`, `output_TTToSemiLeptonic.coffea`, `output_TTbbSemiLeptonic.coffea`,
-`output_TTTo2L2Nu_SingleTop.coffea`, `output_VJets.coffea`, `output_VV_TTV.coffea` and `output_DATA.coffea`.
-For example, the output file `output_signal.coffea` file will contain the output obtained by processing the datasets of the samples `ttHTobb` and `ttHTobb_ttToSemiLep`,
-for all the data-taking years specified in the `datasets["filter"]["year"]` dictionary in the constructor of the Configurator.
+and running the analysis with the command `pocket-coffea run --cfg config.py -o output -ro run_options.yaml --process-separately`, the datasets
+are grouped **per data-taking period**: the analysis processor runs once for each group and period in which the group has datasets,
+and saves one output for each, named `output_<group>_<year>.coffea`. With the samples above for 2017 and 2018, that gives 14 outputs:
+`output_signal_2017.coffea`, `output_signal_2018.coffea`, `output_TTToSemiLeptonic_2017.coffea`, ..., `output_DATA_2018.coffea`.
+For example, `output_signal_2018.coffea` contains the output obtained by processing the 2018 datasets of the samples `ttHTobb` and `ttHTobb_ttToSemiLep`.
+A dataset whose sample is in no group is processed on its own and saved as `output_<dataset>.coffea`.
+The same names (`<group>_<year>` or `<dataset>`) are the ones written in `failed_jobs.json`.
 
 ### Resubmit failed jobs
 
 When running with `--process-separately`, any dataset or group that fails during processing is automatically tracked. After the run completes, the names of all failed datasets/groups are saved to `failed_jobs.json` inside the output directory:
 
 ```json
-["dataset_A", "group_XYZ"]
+["dataset_A", "group_XYZ_2018"]
 ```
 
 A warning is printed at the end of the run to indicate how many jobs failed:
@@ -305,7 +330,7 @@ pocket-coffea run --cfg config.py -o output/ --process-separately
 
 # Resubmit only the failed jobs
 pocket-coffea run --cfg config.py -o output/ --process-separately --resubmit-failed
-# INFO: Resubmitting 2 failed jobs: ['dataset_A', 'group_XYZ']
+# INFO: Resubmitting 2 failed jobs: ['dataset_A', 'group_XYZ_2018']
 ```
 
 The `--resubmit-failed` flag reads `failed_jobs.json` from the output directory and restricts the fileset to only the listed datasets/groups, leaving the outputs of previously successful jobs untouched.
@@ -521,14 +546,20 @@ This is currently implemented for the manual-job executors (`condor@lxplus`,
 - Use `dry-run: true` to inspect the generated `jobs_dir/` tree and the submit files
   before sending them to HTCondor.
 - After `condor_submit`, you can monitor the run with `condor_q` and the per-job flag
-  files. To collect outputs, use `pocket-coffea merge-outputs output/output_job_*.coffea`
-  (the wrapper script names outputs `output_job_{i}.coffea` per job).
+  files. To collect outputs, use `pocket-coffea merge-outputs -jc <jobs dir>`, which checks
+  that every job is done, merges the `output_job_{i}.coffea` files and applies the
+  postprocessing (by default it writes `output_merged.coffea` in the output directory).
 - lxplus manual jobs write both HTCondor stdout and stderr to `logs/job_<cluster>.<proc>.out`;
   check-jobs and XRootD recovery inspect only these `.out` files.
-- Each job is fully self-contained: it ships its pickled `Configurator`, its X509
-  proxy, and the wrapper `job.sh` to the worker. The PocketCoffea code is taken from
-  the container image (`worker-image`) — you don't need to ship your local checkout
-  unless `local-virtualenv: true` is set.
+- Each job is self-contained: it ships the pickled `Configurator`
+  (`configurator_jobs.pkl`, shared by all jobs), its own `fileset_job_<i>.json`, the X509
+  proxy and the wrapper `job.sh` to the worker. The job runs
+  `python <dir>/pocket_coffea/scripts/runner.py`, where `<dir>` is your `PYTHONPATH` at
+  submission (or the directory PocketCoffea is installed in), whenever that file exists on
+  the submit side, and `pocket-coffea run` otherwise; a local checkout must therefore be
+  readable from the worker (AFS or EOS). The rest of PocketCoffea is imported from the
+  container image (`worker-image`), unless `local-virtualenv: true` also puts `<dir>` on the
+  job's `PYTHONPATH`.
 - For resubmitting or recreating a subset of jobs (e.g. after failures), see the
   [`check-jobs`](#monitor-and-resubmit-jobs-with-check-jobs) section below.
 
@@ -655,13 +686,13 @@ uses the lxplus ClassAd constraint matching the unique `fileset_job_<n>.json` in
 
 Without `--resubmit` or `--recreate`, `check-jobs` is read-only: it may infer a
 Condor-log failure for display, but it does not create/remove markers, rewrite
-submit files or pickles, update `job_state.json`, scale resources, or submit/remove
+submit files or per-job fileset files, update `job_state.json`, scale resources, or submit/remove
 Condor jobs. Recovery markers and queue/resource changes are materialised only by
 the active recovery modes.
 
 :::{note}
-`--recreate` is locked to the fileset that was pickled in `jobs_config.yaml` at submission
-time; it does not re-read the dataset JSON. To incorporate new files or new sites, rebuild
+`--recreate` is locked to the per-job fileset files (`fileset_job_<i>.json`) written at
+submission time; it does not re-read the dataset JSON. To incorporate new files or new sites, rebuild
 the dataset with `build-datasets` and resubmit from scratch. The queue rewrite only applies
 to pools that schedule by `+JobFlavour` (lxplus); the rubin/UMD pool uses `+MaxRuntime`, so
 queue bumping is a no-op there.
@@ -683,7 +714,7 @@ pocket-coffea check-jobs -j output/job --split-jobs 639,562 --resubmit
 ```
 
 - The new jobs get integer ids after the highest id ever used in this jobs directory
-  (ids are never reused). They take the files from the old job's pickle, and the queue,
+  (ids are never reused). They take the files from the old job's `fileset_job_<i>.json`, and the queue,
   chunksize and CPU/memory requests from its `job_state.json` entry, with
   `resubmissions` reset to 0. All new jobs go in one `condor_submit`; if it fails,
   nothing is changed.
@@ -691,7 +722,7 @@ pocket-coffea check-jobs -j output/job --split-jobs 639,562 --resubmit
   `jobs_config.yaml["jobs_list"]`, so `merge-outputs -jc` merges their outputs and ignores
   the old job. The split is recorded under `jobs_config.yaml["split_jobs"]`
   (`{old_job: [new jobs]}`).
-- The pickle and marker of the old job move to `split/`; its logs stay in `logs/`.
+- The fileset file and marker of the old job move to `split/`; its logs stay in `logs/`.
 - Only `.failed` and `.timeout` jobs are split: an active job could still finish and write
   its output. Jobs with one file are reported and stay `.failed`.
 
@@ -757,8 +788,8 @@ metadata matches the `cutflow["initial"]` count. A mismatch normally aborts the
 merge:
 
 ```
-ERROR: The number of initial events in the metadata is different from the number of initial events in the cutflow for dataset TTW_2022_postEE
-Exception: Inconsistent number of initial events in the output of the skimming processing
+ERROR: Inconsistent number of initial events. TTW_2022_postEE: metadata nevents=..., cutflow initial=..., missing=... (...%)
+Exception: Inconsistent number of initial events in the output of the skimming processing for 1 dataset(s): ['TTW_2022_postEE']. Pass them with --skip-initial-events-check to merge-outputs to tolerate the mismatch.
 ```
 
 This is the expected behaviour: it catches input chunks that were silently lost.
@@ -836,16 +867,17 @@ your running session are visible with `tmux ls`. To reconnect do `tmux a -t your
 
 The easiest way to debug a new processor is to run locally on a single process. The `run` command has
 the `--test` options which enables the `iterative` processor independently from the running configuration specified in
-the configuration file. The processor is run on a file of each input dataset. If you set the `--process-separately` flag, the datasets are processed separately. Otherwise all datasets are processed at once.
+the configuration file. The processor is run on two files and at most two chunks of each input dataset (change these
+with `--limit-files` and `--limit-chunks`). If you set the `--process-separately` flag, the datasets are processed separately. Otherwise all datasets are processed at once.
 
 ```bash
-$ pocket-coffea run --cfg config.py --test
+$ pocket-coffea run --cfg config.py -o output_test --test
 ```
 
 If you want to run locally with multiple processes for a fixed number of chunks just use the options:
 
 ```bash
-$ pocket-coffea run --cfg config.py --test -e futures -s 4 --limit-files 10 --limit-chunks 10 
+$ pocket-coffea run --cfg config.py -o output_test --test -e futures -s 4 --limit-files 10 --limit-chunks 10 
 ```
 
 
@@ -867,7 +899,7 @@ The factory returns an instance of a Executor that is passed to the coffea Runne
 # custom executor defined in my_custom_executor.py by the user
 
 from pocket_coffea.executors.executors_base import ExecutorFactoryABC
-from .executors_base import IterativeExecutorFactory, FuturesExecutorFactory
+from pocket_coffea.executors.executors_base import IterativeExecutorFactory, FuturesExecutorFactory
 
 from coffea import processor as coffea_processor
 
@@ -905,7 +937,9 @@ def get_executor_factory(executor_name, **kwargs):
         return ExecutorFactoryCustom(**kwargs)
 ```
 
-The user's module must implement a `get_executor_factory(string, run_options)` method which returns the instantiated Executor. 
+The user's module must implement a `get_executor_factory(executor_name, run_options, outputdir)` function which returns
+the instantiated executor factory; the runner passes `run_options` and `outputdir` as keyword arguments. The module is
+loaded from its path, not as part of a package, so it must use absolute imports.
 
 The module is then used like this:
 

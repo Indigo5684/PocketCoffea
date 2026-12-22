@@ -390,10 +390,13 @@ Some basic commands:
 
     def do_replicas(self, mode=None, selection=None):
         """Query Rucio for replicas.
-        mode: - None:  ask the user about the mode
-              - round-robin (take files randomly from available sites),
-              - choose: ask the user to choose from a list of sites
-              - first: take the first site from the rucio query
+
+        mode:
+            - None: ask the user about the mode
+            - round-robin (take files randomly from available sites),
+            - choose: ask the user to choose from a list of sites
+            - first: take the first site from the rucio query
+
         selection: list of indices or 'all' to select all the selected datasets for replicas query
         """
         if selection is None:

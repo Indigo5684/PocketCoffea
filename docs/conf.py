@@ -8,6 +8,7 @@ from __future__ import annotations
 
 # Warning: do not change the path here. To use autodoc, you need to install the
 # package first.
+import datetime
 import os
 import shutil
 import sys
@@ -23,7 +24,7 @@ sys.path.append(str(BASEDIR / "pocket_coffea"))
 # -- Project information -----------------------------------------------------
 
 project = "PocketCoffea"
-copyright = "2024"
+copyright = f"2022-{datetime.date.today().year}"
 author = "Davide Valsecchi, Matteo Marchegiani"
 
 
@@ -69,6 +70,12 @@ exclude_patterns = ["_build", "**.ipynb_checkpoints", "Thumbs.db", ".DS_Store", 
 
 myst_number_code_blocks = ["python"]
 
+# Generate the anchors of headings down to level 5, for links like page.md#heading
+myst_heading_anchors = 5
+
+# Optional dependencies that are not installed in the documentation build
+autodoc_mock_imports = ["lhapdf"]
+
 # -- Options for HTML output -------------------------------------------------
 
 # The theme to use for HTML and HTML Help pages.  See the documentation for
@@ -78,7 +85,8 @@ html_theme = "sphinx_book_theme"
 
 html_title = f"{project}"
 
-html_baseurl = "https://PocketCoffea.readthedocs.io/en/stable/"
+# Read the Docs gives the canonical address of the version being built
+html_baseurl = os.environ.get("READTHEDOCS_CANONICAL_URL", "")
 
 html_theme_options = {
     "home_page_in_toc": True,
@@ -101,6 +109,49 @@ def prepare(app):
     shutil.copy(outer / contributing, inner / "contributing.md")
 
 
+def run_apidoc(app):
+    """Regenerate the API reference pages (docs/modules) from the package."""
+    from sphinx.ext import apidoc
+
+    modules = DIR / "modules"
+    shutil.rmtree(modules, ignore_errors=True)
+    package = BASEDIR / "pocket_coffea"
+    apidoc.main([
+        # api.rst lists the subpackages itself: no modules.rst
+        "--no-toc",
+        "-o", str(modules), str(package),
+        # one-off script that reads a local file when imported
+        str(package / "scripts" / "pileup_corrlib.py"),
+        # scripts that run when imported
+        str(package / "scripts" / "dataset" / "append_genweights.py"),
+        str(package / "scripts" / "dataset" / "append_parents.py"),
+        str(package / "scripts" / "plot" / "trigger_efficiency.py"),
+        # modules that import modules which no longer exist
+        str(package / "lib" / "reconstruction.py"),
+        str(package / "lib" / "weights" / "test_weights_mechanism.py"),
+        str(package / "workflows" / "sf_lepton_variations.py"),
+    ])
+    # ... and no page for the top-level package, which holds only the subpackages
+    (modules / "pocket_coffea.rst").unlink()
+
+
+def drop_luigi_docstrings(app, what, name, obj, options, lines):
+    """Drop the luigi docstrings that the law tasks inherit.
+
+    Every task parameter would show the docstring of luigi's Parameter class, and
+    overrides of run/requires/output without a docstring show luigi's, which link
+    to labels of luigi's own documentation.
+    """
+    if not name.startswith("pocket_coffea.law_tasks."):
+        return
+    try:
+        import luigi
+    except ImportError:
+        return
+    if isinstance(obj, luigi.Parameter) or (callable(obj) and getattr(obj, "__doc__", "") is None):
+        lines.clear()
+
+
 def clean_up(app, exception):
     inner = DIR
     os.unlink(inner / "contributing.md")
@@ -110,6 +161,10 @@ def setup(app):
 
     # Copy the file in
     app.connect("builder-inited", prepare)
+
+    # Generate the API reference
+    app.connect("builder-inited", run_apidoc)
+    app.connect("autodoc-process-docstring", drop_luigi_docstrings)
 
     # Clean up the generated file
     app.connect("build-finished", clean_up)

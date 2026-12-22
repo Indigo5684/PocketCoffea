@@ -27,7 +27,9 @@ from pocket_coffea.utils.configurator import Configurator
 from pocket_coffea.lib.cut_definition import Cut
 
 from pocket_coffea.lib.cut_functions import  get_nPVgood, goldenJson, eventFlags
-from pocket_coffea.lib.cut_functions import  get_nObj_min, get_HLTsel, get_nBtagEq, get_nBtagMin
+from pocket_coffea.lib.cut_functions import  get_nObj_min, get_nObj_eq, get_HLTsel, get_nBtagEq, get_nBtagMin
+from pocket_coffea.lib.categorization import StandardSelection, CartesianSelection, MultiCut
+from pocket_coffea.lib.columns_manager import ColOut
 from pocket_coffea.parameters.cuts import passthrough
 from pocket_coffea.parameters.histograms import *
 import os
@@ -97,7 +99,7 @@ cfg = Configurator(
     
     # Weights and calibrators configuration
     weights_classes = common_weights,
-    calibrators = default_calibrators_sequence,  # JetsCalibrator, METCalibrator, ElectronsScaleCalibrator
+    calibrators = default_calibrators_sequence,  # Jets, HEM2018, ElectronsScale, Muons, MET calibrators
 
     weights = {
         "common": {
@@ -146,7 +148,7 @@ cfg = Configurator(
 
     
     variables = {
-        "HT" : HistConf([Axis(coll="events", field="events", bins=100, start=0, stop=200, label="HT")] ),
+        "HT" : HistConf([Axis(coll="events", field="JetGood_Ht", bins=100, start=0, stop=1000, label="HT")] ),
         "leading_jet_pt_eta" : HistConf(
             [
                 Axis(coll="JetGood", field="pt", bins=40, start=0, stop=200, pos=0, label="Leading jet $p_T$"),
@@ -269,9 +271,9 @@ cfg = Configurator(
         "bysample": {
             # Original sample weights (applied to all its subsamples too)
             "TTToSemiLeptonic": {
-                "inclusive": ["sf_btag", "sf_jet_puId"],
+                "inclusive": ["sf_jet_puId"],
             },
-            # Subsample-specific weights
+            # Subsample weights, multiplied with the sample weights above
             "TTToSemiLeptonic__=1b": {
                 "inclusive": ["sf_btag_1b_specific"],  # Custom b-tag SF for 1b events
                 "bycategory": {"baseline": ["additional_1b_weight"]},
@@ -288,6 +290,7 @@ cfg = Configurator(
     },
     variations={
         "weights": {
+            "common": {"inclusive": []},  # required, even if empty
             "bysample": {
                 "TTToSemiLeptonic__=1b": {
                     "inclusive": ["sf_btag_1b_specific"],  # Only vary 1b-specific SF
@@ -301,12 +304,12 @@ cfg = Configurator(
             }
         },
         "shape": {
+            "common": {"inclusive": []},  # required, even if empty
             "bysample": {
                 "TTToSemiLeptonic__>2b": {
-                    "inclusive": [
-                        "JESTotal",
-                        "JER",
-                    ]  # Only apply shape variations to high b-jet multiplicity
+                    # Only apply the jet calibration variations (JES sources, JER)
+                    # to high b-jet multiplicity
+                    "inclusive": ["jet_calibration"],
                 }
             }
         },
@@ -316,7 +319,9 @@ cfg = Configurator(
 
 :::{tip}
 Subsample-specific configurations are particularly useful for:
-- Applying different scale factors based on event topology (e.g., different b-tagging efficiencies for different b-jet multiplicities)
+- Applying different scale factors based on event topology (e.g., different b-tagging efficiencies for different b-jet multiplicities).
+  The weights of a subsample are applied on top of those of its sample, never instead of them: keep in the sample only the
+  weights shared by all its subsamples, as `sf_jet_puId` above, and give each subsample its own b-tagging weight.
 - Implementing data-driven background estimation techniques that require different weights per subsample
 :::
 
@@ -344,7 +349,16 @@ cfg = Configurator(
 ```
 
 - `workflow` key specifies directly the class to use.
-- `workflow_options`: dictionary with additional options for specific processors (user defined)
+- `workflow_options`: dictionary of options passed to the processor (`self.workflow_options`). A derived processor can
+  read its own keys from it; the base processor reads the following ones:
+
+| Key | Default | Effect |
+|-----|---------|--------|
+| `skim_mode` | `"skim"` | Which events a skim run writes, `"skim"` or `"presel_any_variation"` (see [Save skimmed NanoAOD](#save-skimmed-nanoaod)). |
+| `skim_skip_existing` | `False` | Skip a chunk whose skimmed output file already exists and is readable (see [Save skimmed NanoAOD](#save-skimmed-nanoaod)). |
+| `dump_columns_as_arrays_per_chunk` | not set | Directory where the columns are written as one parquet file per chunk instead of being accumulated in the output (see [Columns output](#columns-output)). |
+| `debug_calibrators` | `False` | Passed as `debug` to the `CalibratorsManager` calibration loop, which then prints, for each variation, each calibrator applied and the collections it returns. |
+| `donotscale_sumgenweights` | `False` | If `True`, `postprocess` does **not** divide the histograms and `sumw` of simulated samples by the sum of the generator weights: the outputs keep the raw weighted sums, and the normalisation must be done afterwards. |
 
   
 ## Calibrators
@@ -372,12 +386,22 @@ For a detailed explanation of how calibrators work in the PocketCoffea workflow,
 PocketCoffea provides a default sequence of calibrators for common corrections:
 
 ```python
-default_calibrators_sequence = [JetsCalibrator, METCalibrator, ElectronsScaleCalibrator]
+default_calibrators_sequence = [
+    JetsCalibrator,
+    HEM2018Calibrator,
+    ElectronsScaleCalibrator,
+    MuonsCalibrator,
+    METCalibrator,
+]
 ```
 
-- **JetsCalibrator**: Applies JEC/JER corrections and provides systematic variations (JESUp/Down, JERUp/Down, etc.)
-- **METCalibrator**: Propagates jet corrections to MET collection
+- **JetsCalibrator**: Applies JEC/JER corrections and provides the JES/JER systematic variations
+- **HEM2018Calibrator**: One-sided HEM15/16 jet-response variation, 2018 MC only
 - **ElectronsScaleCalibrator**: Handles electron energy scale and smearing corrections
+- **MuonsCalibrator**: Muon momentum scale and resolution corrections
+- **METCalibrator**: Recomputes the Type-1 MET, propagating the jet and lepton corrections applied before it
+
+Which of these act in a given year is set in the parameters, see the [Calibrators](./calibrators.md) page.
 
 
 :::{warning}
@@ -389,14 +413,15 @@ If the user does not specify a calibration sequence in the configuration, the de
 Users can define custom calibrator sequences by creating their own list:
 
 ```python
-from pocket_coffea.lib.calibrators.common import JetsCalibrator, METCalibrator
+from pocket_coffea.lib.calibrators.common import JetsCalibrator, ElectronsScaleCalibrator, METCalibrator
 from my_custom_calibrators import MyCustomMuonCalibrator
 
 # Custom sequence
 my_calibrators = [
     JetsCalibrator,
-    METCalibrator,
+    ElectronsScaleCalibrator,
     MyCustomMuonCalibrator,  # Custom calibrator
+    METCalibrator,  # last, so that it propagates the jet and lepton corrections
 ]
 
 cfg = Configurator(
@@ -416,7 +441,7 @@ Calibrator behavior is usually controlled through the `parameters` configuration
 See the [Parameters](./parameters.md) page for detailed calibrator parameter configuration, the [Calibrators](./calibrators.md) page for implementation details, and the [Concepts](./concepts.md#object-calibration-and-systematic-variations) page for how calibrators integrate into the workflow.
 
 :::{tip}
-The calibrator sequence order matters! For example, `METCalibrator` must come after `JetsCalibrator` because it needs the corrected jets to properly propagate JEC effects to the MET.
+The calibrator sequence order matters! `METCalibrator` must come after `JetsCalibrator` and after the lepton calibrators, because it propagates to the MET only the corrections applied before it.
 :::
 
 :::{warning}
@@ -474,7 +499,7 @@ In the configuration the categorization is split in:
 - **Preselections**:
      The preselection is a list of `Cut` object and **AND** between them is applied.
 
-     :::{alert}
+     :::{note}
      **N.B.**: The preselection cut is applied after objects preselections and cleaning. 
      :::
 
@@ -515,7 +540,7 @@ recognised today (see `BaseProcessorABC.process` in `pocket_coffea/workflows/bas
 | `skim_mode` | What gets saved | Object corrections during selection |
 |-------------|-----------------|-------------------------------------|
 | `"skim"` *(default)* | Events passing the `skim` cut list, evaluated on **raw NanoAOD**. | None — skim runs before any calibrator. |
-| `"presel_any_variation"` | Events passing **either** the skim **or** the full event preselection in **at least one** active systematic variation. | The full calibration loop is evaluated in dry-run mode just to compute preselection masks; the events written to disk are the **un-calibrated** ones. |
+| `"presel_any_variation"` | Events passing the skim **and** the full event preselection in **at least one** active systematic variation. | The full calibration loop is evaluated in dry-run mode just to compute preselection masks; the events written to disk are the **un-calibrated** ones. |
 
 In default `"skim"` mode the skim is a pure "drop obviously useless events" stage — fast, loose, and only allowed to
 look at branches that exist before any object correction. This is the standard recipe and what the rest of the
@@ -552,7 +577,7 @@ shifted-up pT is re-evaluated with the corrected pT and ends up in the right var
 uncalibrated events is what lets that downstream re-calibration apply cleanly — it does **not** make the skim
 immune to changes in the calibration configuration itself.
 
-:::{alert}
+:::{warning}
 **The skim is bound to the calibration set used to build it.** If you later change which calibrators are active, swap
 a JEC version, or add a systematic variation that wasn't in the dry-run loop, the OR-of-preselections that decided
 which events to keep is no longer guaranteed to be a superset of the new preselection — events you'd now want can be
@@ -574,7 +599,7 @@ cfg = Configurator(
         get_nObj_min(2, 25., "JetGood"),
         get_nBtagMin(1, coll="BJetGood", wp="M"),
     ],
-    calibrators=[JetsCalibrator, MetCalibrator, ElectronSFCalibrator],
+    calibrators=[JetsCalibrator, ElectronsScaleCalibrator, METCalibrator],
 )
 ```
 
@@ -591,36 +616,31 @@ When not to use it:
 - Skim selection alone is already loose; the dry-run preselection just adds CPU for negligible event reduction.
 - The preselection depends on quantities that aren't yet computed in `define_common_variables_before_presel`.
 
-##### Stopping the run after the skim
-
-By default `save_skimmed_files` already short-circuits the rest of the processor — the chunk returns immediately after
-`export_skimmed_chunk()`. If you have a derived workflow that calls extra steps from `process_extra_after_skim` and you
-also want to bail out there in special debugging configurations, the workflow option `skip_processing_after_skim: True`
-is honoured: it makes the variation-aware branch exit right after writing the skim ROOT file. The default skim path
-already behaves this way; the option only matters when you wire it into your own subclass.
-
 #### Output structure & gen-weight rescaling
 
-The main `.coffea` output of a skim run keeps the usual `sum_genweights`, `cutflow` and dataset metadata and adds two
+The main `.coffea` output of a skim run keeps the usual `sum_genweights`, `cutflow` and dataset metadata and adds three
 extra keys:
 
 - `skimmed_files`: `{dataset: [path/to/file_0.root, ...]}` — the new ROOT files produced for each dataset.
 - `nskimmed_events`: `{dataset: [n_events_in_file_0, ...]}` — event counts per chunk file.
+- `sum_genweights_skimmed`: `{dataset: sum}` — for simulation, the sum of the generator weights of the events written.
 
 Each output ROOT file carries an extra branch `skimRescaleGenWeight`, set per-event to
 
 ```
-skimRescaleGenWeight = (original sum_genweight of the input file) / (sum_genweight surviving the skim)
+skimRescaleGenWeight = (sum_genweight of the input chunk) / (sum_genweight of the chunk's events surviving the skim)
 ```
 
 Downstream, when the skim is used as input dataset, the dataset definition JSON **must** carry `isSkim: True` in its
-metadata. The processor reads that flag in `load_metadata` (`base.py:135-137`) and computes `sum_genweights` as
-`sum(skimRescaleGenWeight * genWeight)` instead of `sum(genWeight)`, so the per-dataset normalisation matches the
-unskimmed reference. Forgetting `isSkim: True` will silently under-normalise your MC.
+metadata. The processor reads that flag in `BaseProcessorABC.load_metadata` and, in `BaseProcessorABC.process`,
+computes `sum_genweights` as `sum(skimRescaleGenWeight * genWeight)` instead of `sum(genWeight)`, so the per-dataset
+normalisation matches the unskimmed reference. Forgetting `isSkim: True` silently **over**-normalises your MC, by one
+over the skim efficiency (in generator weights), since the histograms are then divided by the sum of the surviving
+events only.
 
-For chunks that produced zero events the rescale factor is set to 0 (see `export_skimmed_chunk` in `base.py`); these
-chunks contribute 0 to `sum_genweights_skimmed` but are still listed in `skimmed_files` and tracked by the rest of the
-machinery.
+A chunk whose surviving events have a generator-weight sum of 0 gets a rescale factor of 0 (see
+`export_skimmed_chunk`). A chunk with no surviving event writes no file at all and is not listed in `skimmed_files`;
+its contribution to `sum_genweight` is recovered as described below.
 
 ##### Recovering `sum_genweight` for zero-event chunks
 
@@ -630,14 +650,15 @@ There is one subtle failure mode of the per-event `skimRescaleGenWeight` mechani
 silently under-counted whenever the skim is tight enough that some input chunks vanish entirely.
 
 To avoid this, `save_skimed_dataset_definition` writes the **authoritative pre-skim dataset-level totals** into the new
-dataset JSON's `metadata`:
+dataset JSON's `metadata` (the other metadata keys are left out here):
 
 ```json
-"metadata": {
-    ...,
-    "isSkim": "True",
-    "sum_genweights": 1.2345e+08,
-    "sum_signOf_genweights": 9.87e+06
+{
+    "metadata": {
+        "isSkim": "True",
+        "sum_genweights": 1.2345e+08,
+        "sum_signOf_genweights": 9.87e+06
+    }
 }
 ```
 
@@ -668,7 +689,7 @@ physically correct behaviour for cross-section normalisation.
 - **Mind the skim looseness.** Even in `presel_any_variation` mode the explicit `skim` list is evaluated on raw NanoAOD
   *before* any object correction; it must remain loose under the systematic shifts that the preselection sees later.
 
-:::{alert}
+:::{warning}
 The skim is performed before the object calibration and preselection step. The analyzer must be careful to apply a
 loose enough skim that is invariant under the shape uncertainties applied later in the analysis. For example, the
 selection on the minimum number of jets should be loose enough to not be affected by jet energy scales, **which are
@@ -688,16 +709,14 @@ The code is available at [pocket_coffea.lib.categorization](pocket_coffea.lib.ca
      `Cut` objects which are applied with an **AND**.
      
     ```python
-    categories = (
-        StandardSelection(
-            {
-                "baseline": [passthrough],
-                "1b": [get_nBtagEq(1, coll="BJetGood")],
-                "2b": [get_nBtagEq(2, coll="BJetGood")],
-                "3b": [get_nBtagEq(3, coll="BJetGood")],
-                "4b": [get_nBtagEq(4, coll="BJetGood")],
-            }
-        ),
+    categories = StandardSelection(
+        {
+            "baseline": [passthrough],
+            "1b": [get_nBtagEq(1, coll="BJetGood")],
+            "2b": [get_nBtagEq(2, coll="BJetGood")],
+            "3b": [get_nBtagEq(3, coll="BJetGood")],
+            "4b": [get_nBtagEq(4, coll="BJetGood")],
+        }
     )
     ```
      
@@ -714,35 +733,33 @@ The code is available at [pocket_coffea.lib.categorization](pocket_coffea.lib.ca
     $((N_{jets} [4,5,>6]) \times (N_{bjets} [3,4,5,>6])) + \text{inclusive} + 4jets40pt$
     
     ```python
-    categories = (
-        CartesianSelection(
-            multicuts=[
-                MultiCut(
-                    name="Njets",
-                    cuts=[
-                        get_nObj_eq(4, 15.0, "JetGood"),
-                        get_nObj_eq(5, 15.0, "JetGood"),
-                        get_nObj_min(6, 15.0, "JetGood"),
-                    ],
-                    cuts_names=["4j", "5j", "6j"],
-                ),
-                MultiCut(
-                    name="Nbjet",
-                    cuts=[
-                        get_nObj_eq(3, 15.0, "BJetGood"),
-                        get_nObj_eq(4, 15.0, "BJetGood"),
-                        get_nObj_eq(5, 15.0, "BJetGood"),
-                        get_nObj_min(6, coll="BJetGood"),
-                    ],
-                    cuts_names=["3b", "4b", "5b", "6b"],
-                ),
-            ],
-            common_cats=StandardSelection(
-                {
-                    "inclusive": [passthrough],
-                    "4jets_40pt": [get_nObj_min(4, 40.0, "JetGood")],
-                }
+    categories = CartesianSelection(
+        multicuts=[
+            MultiCut(
+                name="Njets",
+                cuts=[
+                    get_nObj_eq(4, 15.0, "JetGood"),
+                    get_nObj_eq(5, 15.0, "JetGood"),
+                    get_nObj_min(6, 15.0, "JetGood"),
+                ],
+                cuts_names=["4j", "5j", "6j"],
             ),
+            MultiCut(
+                name="Nbjet",
+                cuts=[
+                    get_nObj_eq(3, 15.0, "BJetGood"),
+                    get_nObj_eq(4, 15.0, "BJetGood"),
+                    get_nObj_eq(5, 15.0, "BJetGood"),
+                    get_nObj_min(6, coll="BJetGood"),
+                ],
+                cuts_names=["3b", "4b", "5b", "6b"],
+            ),
+        ],
+        common_cats=StandardSelection(
+            {
+                "inclusive": [passthrough],
+                "4jets_40pt": [get_nObj_min(4, 40.0, "JetGood")],
+            }
         ),
     )
     ```
@@ -757,7 +774,7 @@ The code is available at [pocket_coffea.lib.categorization](pocket_coffea.lib.ca
 
 ## Weights
 
-Weights are handled in PocketCoffea through the `WeightsManager` object (see [API](pocket_coffea.lib.weights_manager.WeightsManager)).
+Weights are handled in PocketCoffea through the `WeightsManager` object (see [API](pocket_coffea.lib.weights.weights_manager.WeightsManager)).
 The configuration file specifies which weight is applied to which sample in which category.
 
 ```python
@@ -808,24 +825,38 @@ ones are used by default. The user can add new weights classes in the configurat
 the `weights` configuration dictionary. The Weight classes implement a mechanism to check that the definition of the
 string is unique and that users cannot inadvertly overwrite already defined weights. 
 
-A list of available weights definition: 
+The weights of `common_weights` (`pocket_coffea.lib.weights.common.common`), the default set:
 - **genWeight**: MC generator weight
+- **signOf_genWeight**: the sign of the generator weight, to be used instead of `genWeight`. The histograms of a
+  sample weighted with it are divided by the sum of the signs (`sum_signOf_genweights`) instead of the sum of the
+  generator weights. Do not use both on the same sample.
 - **lumi**
 - **XS**: sample cross-section
 - **pileup**: pileup scale factor
-- **sf_ele_reco**, **sf_ele_id**: electron reconstruction and ID scalefactors. The working point is defined by the
+- **sf_ele_reco**, **sf_ele_id**, **sf_ele_promptMVA**, **sf_ele_trigger**: electron reconstruction, ID, promptMVA and
+  trigger scalefactors. The working point is defined by the
   [`lepton_scale_factors`](https://github.com/PocketCoffea/PocketCoffea/blob/main/pocket_coffea/parameters/lepton_scale_factors.yaml)
   key in the parameters (see [Parameters](./parameters.md) docs)
-- **sf_mu_id**, **sf_mu_iso**: muon id and isolation SF.
-- **sf_btag**: btagPOG shape scale factors
+- **sf_mu_id**, **sf_mu_iso**, **sf_mu_promptMVA**: muon ID, isolation and promptMVA SF.
+- **sf_mu_leading_trigger**: muon trigger SF of the leading muon of each event (the muon collection is set in
+  `lepton_scale_factors.muon_sf.collection`).
+- **sf_pho_id**, **sf_pho_pxseed**: photon ID and pixel-seed veto SF.
+- **sf_btag**: btagPOG shape scale factors; **sf_btag_calib**: the correction of the normalisation change caused by
+  `sf_btag`, by number of jets and HT
+- **sf_ctag**, **sf_ctag_calib**: the same for c-tagging
 - **sf_jet_puId**:  jet puID SF
+- **sf_partonshower_isr**, **sf_partonshower_fsr**: parton-shower ISR and FSR weights (nominal 1, with Up/Down
+  variations from the `PSWeight` branch)
+
+`sf_L1prefiring` (L1 prefiring weight of Run 2) is defined in the same module but is not in `common_weights`: add it to
+`weights_classes` to use it.
 
 If a weight is requested in the configuration, but it doens't exist, the framework emits an error before running.
 
 ### On-the-flight custom weights
 
 Weights can be created by the user directly in the configuration. It is enough to define a new class deriving from
-[WeightWrapper](pocket_coffea.lib.weights.WeightWrapper) class defined by the framework. 
+[WeightWrapper](pocket_coffea.lib.weights.weights.WeightWrapper) class defined by the framework. 
 
 This wrapper is used to instantiate the weight object for each chunk of data with the corresponding parameters and
 metadata. Doing so the user can customize the weight for different samples and conditions. Moreover the WeightWrapper
@@ -833,7 +864,8 @@ instance defined the weight **name**, the string to be used in the config, and t
 
 
 ```python
-from pocket_coffea.lib.weights_manager import WeightWrapper
+import numpy as np
+from pocket_coffea.lib.weights.weights import WeightWrapper, WeightData, WeightDataMultiVariation
 
 # example of WeightWrapper definition
 class CustomTopSF(WeightWrapper):
@@ -844,24 +876,31 @@ class CustomTopSF(WeightWrapper):
     def __init__(self, params, metadata):
         super().__init__(params, metadata)
         self.sf_file = params["top_sf"]["json_file"]
-        # custom variations from config
-        self._variations = params["top_sf"]["variations"]
+        # custom variations from config: {"names": [...], "up": [...], "down": [...]}
+        var_cfg = params["top_sf"]["variations"]
+        self._variations = var_cfg["names"]  # the variation names, as returned by self.variations
+        self._up_keys = var_cfg["up"]
+        self._down_keys = var_cfg["down"]
 
     def compute(self, events, size, shape_variation):
         # custom computation
+        sf_data = sf_function.compute(self.sf_file, events)
 
         if shape_variation == "nominal":
-            sf_data = sf_function.compute(self.sf_file, events)
             return WeightDataMultiVariation(
                 name=self.name,
                 nominal=sf_data["nominal"],
-                up=[sf_data[var] for var in self._variations["up"]],
-                down=[sf_data[var] for var in self._variations["down"]],
+                variations=self._variations,
+                up=[sf_data[key] for key in self._up_keys],
+                down=[sf_data[key] for key in self._down_keys],
             )
         else:
+            # compute() is also called once for each shape variation (JES, JER, ...):
+            # it must always return the nominal weight, otherwise the shape-varied
+            # templates are filled without this scale factor.
             return WeightData(
                 name=self.name,
-                nominal=np.ones(size),
+                nominal=sf_data["nominal"],
             )
 ```
 
@@ -979,28 +1018,38 @@ samples and categories.
   is rerun for each shape variation. 
   
   Have a look at the base processor
-  [get_shape_variations()](pocket_coffea.workflows.base.BaseProcessorABC.get_shape_variations) function to learn about
+  [loop_over_variations()](pocket_coffea.workflows.base.BaseProcessorABC.loop_over_variations) function to learn about
   their implementation. 
   
   
-  ```pythony
+  ```python
   cfg = Configurator(
-     ....
+    # ....
     variations = {
-        "weights": .....
-        # Shape variations
+        "weights": {
+            # ....
+        },
+        # Shape variations: the keys are calibrator names
         "shape": {
-            "common":
-              "inclusive": ["JESTotal","JER"]
-        }
+            "common": {
+                "inclusive": ["jet_calibration"],
+            }
+        },
     },
-    ...
+    # ....
   )
   ```
+
+  The shape variations are requested by **calibrator name** (`jet_calibration`, `HEM2018`,
+  `electron_scale_and_smearing`, `muons_scale_and_resolution`, `met_type1_calibration`, ...), not by the name of the
+  individual variations. Each calibrator then adds its own variations to the `variation` axis of the histograms, e.g.
+  `jet_calibration` gives one `<jet type>_<source>Up/Down` pair per configured JES source and for the JER, such as
+  `AK4PFchs_JES_TotalUp` or `AK4PFPuppi_JERDown`. A `common` key is required in `variations["shape"]` and
+  `variations["weights"]`, even when it is empty.
   
   :::{warning}
   The available shape variations depend on the calibrators configured in the [Calibrators](#calibrators) section. 
-  Currently, JES and JER variations are implemented and available through the `JetsCalibrator`. 
+  JES and JER variations are available through the `JetsCalibrator` (`jet_calibration`). 
   The available JES variations depend on the jet calibration configuration defined in the parameters ([docs](./parameters.md#cross-references)).
   :::
   
@@ -1028,10 +1077,10 @@ cfg = Configurator(
             [
                 Axis(
                     coll="events",
-                    field="events",
+                    field="JetGood_Ht",  # events["JetGood_Ht"], defined by the ttHbbBaseProcessor
                     bins=100,
                     start=0,
-                    stop=200,
+                    stop=1000,
                     label="HT",
                 )
             ]
@@ -1174,7 +1223,7 @@ attributes are None-padded automatically.
 :::{tip}
 If the collection contains more objects (e.g. the Jet collection) and the attribute `pos` is None, the array
 is flattened before filling the histograms. This means that you can plot the $p_T$ of all the jets in a single plot just
-by using `Axes(coll="Jet", field="pt", pos=None)`
+by using `Axis(coll="Jet", field="pt", pos=None, label="Jet $p_T$")`
 :::
 
 ## Columns output
@@ -1384,7 +1433,7 @@ cfg = Configurator(
 )
 ```
 
-This configuration will create a structure of folders containing the dataset name and the categories: 
+This configuration will create a structure of folders `<dataset>/[<subsample>/]<category>/<variation>/`, with one parquet file per chunk: 
 
 ```bash
 # main output folder
@@ -1404,9 +1453,14 @@ drwxr-xr-x 3 dvalsecc ethz-higgs 512 Jul  5 15:20 TTToSemiLeptonic_2017
 # categories
 drwxr-xr-x 24 dvalsecc ethz-higgs 512 Jul  5 15:12 semilep_LHE
 
-# Chunks output
+# variations
 (pocket-coffea) ➜  TTbbSemiLeptonic_Powheg_2018 cd semilep_LHE 
 (pocket-coffea) ➜  semilep_LHE lrt
+drwxr-xr-x 2 dvalsecc ethz-higgs 512 Jul  5 15:12 nominal
+
+# Chunks output
+(pocket-coffea) ➜  semilep_LHE cd nominal
+(pocket-coffea) ➜  nominal lrt
 total 219M
 -rw-r--r-- 1 dvalsecc ethz-higgs 161K Jul  5 15:06 58cae696-ff9a-11eb-8bcf-b4e45d9fbeef_%2FEvents%3B1_0-6000.parquet
 -rw-r--r-- 1 dvalsecc ethz-higgs 8.8M Jul  5 15:07 f90f7300-022f-11ec-8fd2-0c0013acbeef_%2FEvents%3B1_403500-807000.parquet

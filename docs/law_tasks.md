@@ -20,8 +20,12 @@ class MyTask(law.Task):
 law checks wether the output of a tasks exists and runs the task and its dependencies if the output is missing.
 
 The following tasks are available in PocketCoffea (`pocket_coffea/law_tasks/tasks`):
-  - `CreateDatasets`: prepare datasets for processing
+  - `CreateDatasets`: prepare datasets for processing (see [Dataset lists](#dataset-lists))
   - `Runner`: run the analysis on the datasets
+  - `PrepareJobs` and `RunJobs`: run the analysis as HTCondor jobs, one law branch per job (see [Batch jobs](#batch-jobs))
+  - `Merge`: merge the outputs of `RunJobs` (see [Batch jobs](#batch-jobs))
+  - `HaddSkims`: merge and check the skimmed chunks (see [Batch jobs](#batch-jobs))
+  - `Profile`: measure how fast the analysis runs, to size its jobs (see [Batch jobs](#batch-jobs))
   - `Plotter`: create histogram plots from the processed datasets
   - `PlotSystematics`: create histogram plots for systematic shifts
   - `DatacardProducer`: create datacards and shapes files for statistical analysis with [combine](https://cms-analysis.github.io/HiggsAnalysis-CombinedLimit/latest/)
@@ -147,10 +151,80 @@ law run Plotter --cfg config/config.py --version version01 --executor dask@lxplu
 ```
 The version parameter is used to create a new directory in the output directory to for example separate different configurations. The parameters `--blind` and `--log-scale` are both boolean parameters, so to set them to `True` you can just specify them without a value.
 
+A changed configuration runs again by itself: `Runner`, `DatacardProducer` and `Profile` write under `<store>/<version>/<Task>/src-<hash>/`, where the hash covers the config file, the Python modules it imports from its directory (followed through their imports, compared by their syntax tree, so comments, docstrings and formatting do not count), the YAML files under its directory whose names appear in those modules (the parameter files they load), and the PocketCoffea version. After a change the task writes into a new directory beside the earlier one, which is kept; delete old ones when no longer needed. Code or parameter files outside the config's directory, and the dataset definitions, are not in the hash: use a new `--version`, or `--remove-output`, after changing them.
+
 If a task has already been executed and you want to rerun it you can use the `--remove-output <DEPTH>` flag, where `<DEPTH>` can be an integer or a tuple. The first integer specifies the depth of the dependency tree. For the second value you can choose between `d` (dry), `i` (interactive) and `a` (all). The third value is a boolean that specifies if the task should be executed after the removal (1) or not (0).
 ```bash
 law run Plotter --cfg config.py --remove-output 0,i,1
 ```
+
+When a task refuses a parameter before anything runs (for example `PrepareJobs` or `Merge` finding something wrong), law shows only the message. Set `POCKET_COFFEA_LAW_TRACEBACK=1` to see the whole traceback. Errors that are not such a refusal, and errors of a task that was already running, always keep their traceback.
+
+The plotting tasks (`Plotter`, `PlotSystematics`) also run again by themselves when what they plot changed: their `.plots_done` file records the coffea output they read (path, size and modification time), the contents of its `parameters_dump.yaml` and `config.json` and of `--plot-style`, and the plotting parameters (`--variables`, `--plot-format`, ...; not `--plot-workers` or `--plot-verbose`), and the task is complete only while they are the same. Plots made before this was recorded are made again once. If the coffea output was deleted, the plots stay complete.
+
+## Dataset lists
+
+`CreateDatasets` queries each key of the datasets definition on its own and keeps the result in `<store>/<version>/CreateDatasets/resolved/<key>/`, with a record of what it was queried from and when. Then it writes the dataset json files from these parts. A later run queries only:
+- the keys not queried yet, so adding one dataset to the definition makes one query;
+- the keys whose definition, or the site options (`--allowlist-sites`, `--sort-replicas`, ...), changed;
+- the keys of datasets still being filled, once their list is older than `--refresh-days` (default 7). A key is still being filled when one of its DAS names contains `PromptReco`, unless its definition has `"final": true`; `"final": false` marks one that has no `PromptReco` in its name;
+- the keys named in `--resolve-again`: keys, samples, or `all` (e.g. after a replica moved). `--overwrite` queries every key again.
+
+Lists made before this cache existed have no record: the first run queries every key once.
+
+## Batch jobs
+
+`Runner` runs with an executor that streams the work (iterative, futures, dask). To run the analysis as HTCondor jobs, as `condor@lxplus` does, use `RunJobs`. Add its module to `law.cfg`:
+```bash
+[modules]
+pocket_coffea.law_tasks.tasks.jobs
+```
+
+`PrepareJobs` splits the datasets into jobs, with the same run options as the manual-job executors (`max-events-per-job`, `chunksize`, `cores-per-worker`, `mem-per-worker`, `queue`, `worker-image`, ...), taken from the `run_options` of the config and the defaults of `--executor` (default `condor@lxplus`). It submits nothing. `RunJobs` then runs each job as a branch of a law HTCondor workflow:
+```bash
+law run RunJobs --cfg config.py --version v01 --retries 3 --poll-interval 2min
+law run RunJobs --cfg config.py --version v01 --print-status 1   # the jobs' status
+law run RunJobs --cfg config.py --version v01 --workflow local   # the jobs run here, one after the other
+```
+law submits the jobs, polls them, resubmits a failed job up to `--retries` times and stops when all are done. If the law run is interrupted, run the same command again: it polls the jobs already submitted. The jobs run the job script of the manual-job executors, so their outputs are the usual `output_job_{i}.coffea`, which `merge-outputs` merges.
+
+`Merge` runs `RunJobs` if needed, then merges the outputs of the jobs into one postprocessed output, `<store>/<version>/Merge/output.coffea` (`--coffea-output`), beside the `parameters_dump.yaml`, `config.json` and `configurator.pkl` of the preparation, as the `Runner` leaves them, so `make-plots -inp <store>/<version>/Merge` works on it:
+```bash
+law run Merge --cfg config.py --version v01 --RunJobs-retries 3
+```
+- It merges every output that `jobs.json` lists, those of datasets taken from an earlier preparation included, and refuses to merge while one is missing. `merge.json` records what was merged; after a new preparation `Merge` is no longer complete and merges again.
+- A data dataset of which fewer events were read than its metadata's `nevents` (a file skipped as bad) is refused unless `--allow-partial-data`; simulation read in part gets a warning. With `--test`, `--limit-files` or `--limit-chunks` there is no such check.
+- If the merged output does not fit in the memory (`--max-mem-gb`, default the memory available), `merge-outputs` writes it in parts: `Merge` then fails and names them, in `Merge/merge_cache/`.
+- With skims (`save_skimmed_files`), it also writes `skimmed_dataset_definition.json`, as `merge-outputs` does.
+
+With skims, `HaddSkims` then merges the skimmed chunks into larger files, as `hadd-skimmed-files` does, and checks them:
+```bash
+law run HaddSkims --cfg config.py --version v01 --hadd-dir /eos/user/<u>/<user>/skims/v01 --hadd-files 50
+```
+- It runs `hadd-skimmed-files --dry` on `Merge`'s output to group the chunks of each dataset (`--hadd-files` and `--hadd-events` are its `-f` and `-e`), submits one HTCondor job per group (the script's own job, on the node's `python3` and ROOT, as at CERN), waits for them, and checks each merged file: it must open, hold an `Events` tree, and have as many entries as its chunks' skimmed events. Groups that fail the check are submitted again, up to `--hadd-rounds` rounds (default 4); then the task fails and lists them. Merged files that already pass are not submitted again.
+- It writes `skimmed_dataset_definition_hadd.json`, the dataset definition of the merged files, and `hadd.done.json`. After a new `Merge`, it merges again.
+- `--delete-chunks` deletes the chunks once every merged file passed its check, through the file system (EOS's FUSE mount at CERN); chunks it could not delete are listed in `hadd.done.json`.
+- The law run waits for the jobs (`--poll-seconds`, default 60): run it where it can stay, for example in `screen`.
+
+- **The jobs must see `$ANALYSIS_STORE` at the same path** as the node that submits them (AFS or EOS at CERN). Each job runs law in the image of `worker-image`, with `$ANALYSIS_STORE`, `$LAW_CONFIG_FILE` and the `PYTHONPATH` of the submitting session (PocketCoffea's directory first).
+- **Where the jobs cannot see `$ANALYSIS_STORE`** (a site without a shared file system), add `--transfer-files`. The jobs then get their code and job files from HTCondor: PocketCoffea's package and the directory of the config file (or the directories of `--bundle-dirs`) are sent as tarballs, with only the files tracked by git if the directory is a git checkout, together with the job files of the preparation, and each job writes its output beside it, from where HTCondor brings it back to the output directory of the preparation (or the EOS directory of the run options, which the submitting node must then see mounted). A tarball is made again only when its files change. A directory over 200 MB is refused: keep outputs and datasets out of it. The datasets are still read over XRootD. This mode was tested offline only, not yet at a site without a shared file system.
+- **A job succeeds only if it leaves its output** (at least 10 bytes): the job script reports a failure through its flag files and exits 0.
+- **Held jobs are removed**, so law counts them as failed and resubmits them. `--job-max-runtime <hours>` holds a job that runs longer than that, so it is resubmitted too; at lxplus it also sets the job's `+MaxRuntime`.
+- **Each preparation has its own directory**, `<store>/<version>/PrepareJobs/preparations/<id>/` with `jobs/` and `output/`; `jobs.json` names the current one. `PrepareJobs` prepares again by itself when the configuration's hash changes (see [Executing Tasks](#executing-tasks)); to prepare again for another reason (more datasets in the dataset definitions), remove the preparation with `law run PrepareJobs <the same parameters> --remove-output 0,a,1`, then run `RunJobs`: outputs of the earlier preparation are never mixed with the new ones, and a job submitted for it refuses to run. law's record of the earlier jobs and their logs are moved to `law-before-<id>/`. Earlier preparations are kept: delete them once none of their jobs runs.
+- **A dataset already processed is not processed again.** Each dataset has a key: a hash of its files' logical names (from `/store/`, so the same at every site), its metadata, and the processing: the saved configuration without its datasets, the parameters, and the code the configuration runs. That code is every function and class its skim, preselections, categories, weights, calibrators, workflow, variables and columns use, wherever it is defined, compared by syntax tree (comments and formatting do not count), with the simple values it reads (a `PT_MIN = 25` in its module, a threshold given to a function that makes the cut) and the functions and classes it calls or derives from, in the analysis and in PocketCoffea; installed libraries are not followed. When the jobs are prepared again, a dataset whose key matches one of an earlier preparation where all its jobs left their outputs gets no jobs: its outputs are taken from there. `jobs.json` lists them under `reused`, and every output of the datasets, new and reused, under `outputs`, for `merge-outputs`. So adding a dataset to the dataset definitions, or editing the config file's list of datasets, makes jobs for the new datasets only, and a change of a cut function makes jobs for every dataset. Only jobs that hold one dataset are reused: give `max-events-per-job` per sample (a dict, e.g. `{"default": 500000}`), since a single number lets a job mix datasets. A change the key cannot see (a correction file, a library's version, a value the code reads from a file or a mutable object) does not make jobs: use `--reprocess` to make jobs for every dataset.
+- **Preparing again is refused while jobs of the last preparation are still in the HTCondor queue**: wait for them or remove them with `condor_rm`. Where `condor_q` cannot be run, a warning is shown instead.
+- **One law run at a time works in the directory**: `PrepareJobs` holds `jobs.lock` there while it prepares, and `RunJobs` while it submits and polls. A law run that finds it held stops and names the holder. If that law run was killed, delete the stale lock.
+- **`PrepareJobs` refuses more than 10,000 jobs** unless `--max-jobs` is raised, and warns when the memory asked per job (`mem-per-worker`) makes lxplus give each job more cores than `cores-per-worker`, at about 3 GB a core, which counts against your share.
+- If the jobs need a grid proxy, `RunJobs` copies it to `$HOME` before submitting, where the jobs read it.
+- Each job's output and error go to `law/logs/job_<cluster>.<process>.out`, beside HTCondor's event log. Add `--transfer-logs` to also get law's own log of each job.
+- `split-by-category` is not supported: a job would write one output per category.
+
+To size the jobs, `Profile` measures how fast the analysis runs: it processes one file of each dataset here (at most `--profile-chunks`, default 2, chunks of the jobs' `chunksize`), on one core with the iterative executor, and times each dataset, with the peak memory of the process:
+```bash
+law run Profile --cfg config.py --version v01 --target-hours 1.5
+law run Profile --cfg config.py --version v01 --samples TTToSemiLeptonic,DATA_SingleMuon
+```
+`profile.json` (or `profile-<samples>.json`) holds the events read, seconds and peak memory of each dataset, and a suggestion: `max-events-per-job` per sample (from its slowest dataset; `default` the slowest sample) for jobs of `--target-hours` (default 1.75), and `mem-per-worker` (the largest peak times 1.5, rounded up to 128 MB). Nothing in the config changes: copy the values into its `run_options` if they suit. The rate depends on the machine (a busy login node is slower than a batch node) and the first dataset also pays the setup of the processing (loading corrections), so it looks slower than it is.
 
 ## File Transfer to WLCG
 

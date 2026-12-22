@@ -1,3 +1,7 @@
+import hashlib
+import json
+import os
+
 import law
 import luigi
 import luigi.util
@@ -50,6 +54,14 @@ class NoMatchingVariableError(Exception):
     """Exception raised when no matching variable is found in coffea output"""
 
 
+def _file_digest(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()[:16]
+
+
 @luigi.util.inherits(plottingconfig)
 @luigi.util.inherits(Runner)
 class PlotterBase(BaseTaskWithTest):
@@ -57,6 +69,46 @@ class PlotterBase(BaseTaskWithTest):
 
     def requires(self):
         return Runner.req(self)
+
+    def plot_inputs(self):
+        """What the plots are made from: the plotting parameters, the coffea output (path,
+        size and modification time) and the contents of the parameter, config and style
+        files. The done file holds them, and complete() compares them."""
+        inp = self.input()
+        coffea = os.stat(inp["coffea"].path)
+        files = {
+            "coffea": [inp["coffea"].path, coffea.st_size, coffea.st_mtime_ns],
+            "parameters": _file_digest(inp["parameters"].path),
+            "config": _file_digest(inp["config"].path),
+        }
+        if self.plot_style != law.NO_STR and os.path.isfile(self.plot_style):
+            files["plot_style"] = _file_digest(self.plot_style)
+        names = [*plottingconfig.get_param_names(), *plottingsystematicsconfig.get_param_names()]
+        parameters = {
+            name: value
+            for name, value in self.to_str_params().items()
+            if name in names and name not in ("plot_verbose", "plot_workers")
+        }
+        return {"parameters": parameters, "files": files}
+
+    def complete(self):
+        # the plots of an older output, style or other parameters are not complete
+        if not super().complete():
+            return False
+        try:
+            current = self.plot_inputs()
+        except FileNotFoundError:
+            return True  # the inputs are gone: nothing to compare the plots with
+        try:
+            with open(self.output().path) as f:
+                return json.load(f) == current
+        except ValueError:  # an empty done file, from before the inputs were recorded
+            return False
+
+    def write_done(self):
+        self.output().parent.touch()
+        with open(self.output().path, "w") as f:
+            json.dump(self.plot_inputs(), f, indent=1, sort_keys=True)
 
     def setup_plot_manager(self):
         inp = self.input()
@@ -135,8 +187,7 @@ class Plotter(PlotterBase):
                 syst=self.plot_syst, ratio=not self.no_ratio, format=self.plot_format
             )
 
-        # touch output
-        self.output().touch()
+        self.write_done()
 
 
 @luigi.util.inherits(plottingsystematicsconfig)
@@ -159,5 +210,4 @@ class PlotSystematics(PlotterBase):
             format=self.plot_format, ratio=self.ratio
         )
 
-        # mark task as done
-        self.output().touch()
+        self.write_done()

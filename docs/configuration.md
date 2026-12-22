@@ -825,7 +825,9 @@ The weights of `common_weights` (`pocket_coffea.lib.weights.common.common`), the
   trigger scalefactors. The working point is defined by the
   [`lepton_scale_factors`](https://github.com/PocketCoffea/PocketCoffea/blob/main/pocket_coffea/parameters/lepton_scale_factors.yaml)
   key in the parameters (see [Parameters](./parameters.md) docs)
-- **sf_mu_id**, **sf_mu_iso**, **sf_mu_promptMVA**, **sf_mu_trigger**: muon ID, isolation, promptMVA and trigger SF.
+- **sf_mu_id**, **sf_mu_iso**, **sf_mu_promptMVA**: muon ID, isolation and promptMVA SF.
+- **sf_mu_leading_trigger**: muon trigger SF of the leading muon of each event (the muon collection is set in
+  `lepton_scale_factors.muon_sf.collection`).
 - **sf_pho_id**, **sf_pho_pxseed**: photon ID and pixel-seed veto SF.
 - **sf_btag**: btagPOG shape scale factors; **sf_btag_calib**: the correction of the normalisation change caused by
   `sf_btag`, by number of jets and HT

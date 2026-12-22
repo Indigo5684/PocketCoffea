@@ -341,6 +341,7 @@ def merge_outputs(inputfiles, outputfile, jobs_config=None, force=False, replace
         # First check that the jobs are done
         nfailed = 0
         use_markers = has_job_markers(job_dir)
+        split_job_outputs = {}
         with Progress() as progress:
             task_ = progress.add_task("[cyan]Checking output files from jobs...[/]", total=len(list(jobs_list.keys())))
             for job_name, job in jobs_list.items():
@@ -366,12 +367,8 @@ def merge_outputs(inputfiles, outputfile, jobs_config=None, force=False, replace
                         process_failed(mark_failed, statusfile, job_dir, job_name, message=reason)
                         nfailed += 1
                     else:
-                        output_files.extend(this_job_outputs)
-                        for this_job_output in this_job_outputs:
-                            this_category = "category" + this_job_output.split("category")[1].split("_")[0]
-                            if this_category not in output_files_by_category:
-                                output_files_by_category[this_category] = []
-                            output_files_by_category[this_category].append(this_job_output)
+                        # checked below, once the category groups of all jobs are known
+                        split_job_outputs[job_name] = (statusfile, this_job_outputs)
                 else:
                     if not os.path.exists(job['output_file']):
                         alldone = False
@@ -388,6 +385,26 @@ def merge_outputs(inputfiles, outputfile, jobs_config=None, force=False, replace
                     else:
                         output_files.append(job['output_file'])
                 progress.update(task_, advance=1)
+
+        if split_by_category:
+            # Every job writes one file per category group: a job that misses one (a copy that
+            # failed) or has a corrupted one is incomplete, and none of its files is merged, so
+            # that every group holds the events of the same jobs.
+            category_of = lambda path: "category" + path.split("category")[1].split("_")[0]
+            all_categories = {category_of(f) for _, outputs in split_job_outputs.values() for f in outputs}
+            for job_name, (statusfile, this_job_outputs) in split_job_outputs.items():
+                missing = sorted(all_categories - {category_of(f) for f in this_job_outputs})
+                corrupted = sorted(category_of(f) for f in this_job_outputs if os.path.getsize(f) < 10)
+                if missing or corrupted:
+                    alldone = False
+                    problems = ([f"missing {', '.join(missing)}"] if missing else []) + (
+                        [f"corrupted {', '.join(corrupted)} (under 10 bytes)"] if corrupted else [])
+                    process_failed(mark_failed, statusfile, job_dir, job_name, message="; ".join(problems))
+                    nfailed += 1
+                    continue
+                output_files.extend(this_job_outputs)
+                for this_job_output in this_job_outputs:
+                    output_files_by_category.setdefault(category_of(this_job_output), []).append(this_job_output)
 
         if not alldone and not skip_check:
             raise MergeError(f"Not all jobs are done yet. {nfailed} jobs are incomplete. Use --skip-check to force merging.")

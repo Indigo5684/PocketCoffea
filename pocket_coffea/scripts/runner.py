@@ -148,7 +148,7 @@ def run(cfg,  custom_run_options, fileset, outputdir, test, limit_files, limit_s
         if not config.loaded:
             config.load()
         config.save_config(outputdir)
-        rprint("[italic]The configuration file is saved at {outputdir} [/]")
+        rprint(f"[italic]The configuration file is saved at {outputdir} [/]")
     else:
         raise sys.exit("Please provide a .py/.pkl configuration file")
 
@@ -307,8 +307,6 @@ def run(cfg,  custom_run_options, fileset, outputdir, test, limit_files, limit_s
         from pocket_coffea.executors import executors_casa as executors_lib
     elif site == "infn-af":
         from pocket_coffea.executors import executors_infn_af as executors_lib
-    elif site == "lpc":
-        from pocket_coffea.executors import executors_lpc as executors_lib
     else:
         from pocket_coffea.executors import executors_base as executors_lib
 

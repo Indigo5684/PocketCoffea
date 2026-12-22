@@ -57,41 +57,47 @@ if __name__ == "__main__":
     import sys
     if len(sys.argv) < 2:
         raise Exception(
-            "The script requires at least one argument for the params file."
+            "The script requires at least one argument for the params file: "
+            "python -m pocket_coffea.utils.build_jets_calibrator <params.yaml>"
         )
 
     params = OmegaConf.load(sys.argv[1])
     if 'jets_calibration' not in params or 'default_jets_calibration' not in params:
-        raise Expection("The provided configuration file does not contain the key 'jets_calibration' or 'default_jets_calibration' defaults")
+        raise Exception("The provided configuration file does not contain the key 'jets_calibration' or 'default_jets_calibration' defaults")
 
     #building all the configurations
-    jet_types_MC = list(params.default_jets_calibration.factory_configuration_MC.keys())
-    jet_types_Data = list(params.default_jets_calibration.factory_configuration_Data.keys())
-    print("Available jet types MC ",jet_types_MC )
-    print("Available jet types Data ",jet_types_Data )
+    defaults_calib = params.default_jets_calibration
+    factory_configuration = {
+        "MC": defaults_calib.factory_configuration_MC,
+        "Data": defaults_calib.factory_configuration_Data,
+    }
+    print("Available jet types MC ", list(factory_configuration["MC"].keys()))
+    print("Available jet types Data ", list(factory_configuration["Data"].keys()))
 
-    # We assume to have the same set of labels for all the type of jets
-    # this assumption is used only to create a default set of factory files.
+    # One factory file is built for each calibration label, with every jet type
+    # (MC and Data) that defines that label. The jet types do not all define the same labels.
     # The user can mix the calibration labels/types for each jet type in the specific config
-    for label in params.default_jets_calibration.factory_configuration_MC[jet_types[0]]:
-        print(f"Preparing configurator MC: {label}")
-        conf = {
-            "factory_file": f"{params.default_jets_calibration.factory_files_dir}/jets_calibrator_{label}.pkl.gz",
-            "jet_types": {
-                k: params.default_jets_calibration.factory_configuration_MC[k][label] for k in jet_types
-            },
-            "jec_name_map": params.default_jets_calibration.jec_name_map
-            }
-        build(OmegaConf.create(conf))
+    labels = []
+    for configuration in factory_configuration.values():
+        for jet_type_labels in configuration.values():
+            for label in jet_type_labels:
+                if label not in labels:
+                    labels.append(label)
 
-    for label in params.default_jets_calibration.factory_configuration_Data[jet_types[0]]:
-        print(f"Preparing configurator Data: {label}")
+    for label in labels:
+        print(f"Preparing configurator: {label}")
         conf = {
-            "factory_file": f"{params.default_jets_calibration.factory_files_dir}/jets_calibrator_{label}.pkl.gz",
+            "factory_file": f"{defaults_calib.factory_files_dir}/jets_calibrator_{label}.pkl.gz",
             "jet_types": {
-                k: params.default_jets_calibration.factory_configuration_Data[k][label] for k in jet_types
+                kind: {
+                    # resolved here: the defaults interpolate across eras from the root of params
+                    jet_type: OmegaConf.to_container(jet_type_labels[label], resolve=True)
+                    for jet_type, jet_type_labels in configuration.items()
+                    if label in jet_type_labels
+                }
+                for kind, configuration in factory_configuration.items()
             },
-            "jec_name_map": params.default_jets_calibration.jec_name_map
+            "jec_name_map_MC": OmegaConf.to_container(defaults_calib.jec_name_map_MC, resolve=True),
+            "jec_name_map_Data": OmegaConf.to_container(defaults_calib.jec_name_map_Data, resolve=True),
             }
         build(OmegaConf.create(conf))
-    

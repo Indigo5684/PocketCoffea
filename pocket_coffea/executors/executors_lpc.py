@@ -18,9 +18,11 @@ from copy import deepcopy
 def get_worker_env(run_options,x509_path,exec_name="dask"):
     env_worker = [
         'export XRD_RUNFORKHANDLER=1',
-        'export MALLOC_TRIM_THRESHOLD_=0',
         ]
     if exec_name == "dask":
+        # A long-lived worker gives freed memory back between tasks. Not set for
+        # condor jobs: it slows down large chunks and does not lower their peak memory.
+        env_worker.append('export MALLOC_TRIM_THRESHOLD_=0')
         env_worker.append('ulimit -u unlimited')
 
     if not run_options['ignore-grid-certificate']:

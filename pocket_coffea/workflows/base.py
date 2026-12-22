@@ -21,7 +21,7 @@ from ..lib.columns_manager import ColumnsManager
 from ..lib.hist_manager import HistManager
 from ..lib.jets import load_jet_factory
 from ..lib.calibrators.calibrators_manager import CalibratorsManager
-from ..utils.skim import uproot_writeable, copy_file, apply_skim_sumgenweights_override, read_skimmed_file
+from ..utils.skim import uproot_writeable, write_events_tree, copy_file, apply_skim_sumgenweights_override, read_skimmed_file
 from ..utils.utils import dump_ak_array
 from ..utils.metadata import to_bool, resolve_chunk_metadata
 from ..lib.delayed_eval import DelayedEvalBranchManager
@@ -239,7 +239,7 @@ class BaseProcessorABC(processor.ProcessorABC, ABC):
         )
         try:
             with uproot.recreate(os.path.join(tmpdir, filename), compression=uproot.ZSTD(5)) as fout:
-                fout["Events"] = uproot_writeable(self.events)
+                write_events_tree(fout, self.events)
             # copy the file
             copy_file(
                 filename, tmpdir, self.cfg.save_skimmed_files_folder, subdirs=[self._dataset]
@@ -593,7 +593,7 @@ class BaseProcessorABC(processor.ProcessorABC, ABC):
                                                weights_manager=self.weights_manager,
                                                subsample=f"{self._sample}__{subs}"
                                                )
-                    fname = (self.events.behavior["__events_factory__"]._partition_key.replace("/", "_")
+                    fname = (self.events.attrs["@events_factory"]._partition_key.replace("/", "_")
                         + ".parquet")
                     for category, akarr in out_arrays.items():
                         # building the file name
@@ -631,7 +631,7 @@ class BaseProcessorABC(processor.ProcessorABC, ABC):
                                                weights_manager=self.weights_manager
                                                )
                 # building the file name
-                fname = (self.events.behavior["__events_factory__"]._partition_key.replace("/", "_")
+                fname = (self.events.attrs["@events_factory"]._partition_key.replace("/", "_")
                          + ".parquet")
                 for category, akarr in out_arrays.items():
                     subdirs = [self._dataset, category, variation]

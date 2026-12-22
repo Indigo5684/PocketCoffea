@@ -25,6 +25,7 @@ from pocket_coffea.utils.utils import load_config
 from pocket_coffea.parameters import defaults
 from pocket_coffea.executors import executors_base as executors_lib
 from coffea import processor
+from coffea.nanoevents import NanoAODSchema
 from coffea.processor import Runner
 from coffea.util import load, save
 
@@ -54,7 +55,7 @@ def run_config(config_file, outputdir):
     executor_factory = executors_lib.get_executor_factory(
         "iterative", run_options=run_options, outputdir=outputdir)
     run = Runner(executor=executor_factory.get(), chunksize=run_options["chunksize"],
-                 maxchunks=run_options["limit-chunks"], schema=processor.NanoAODSchema, format="root")
+                 maxchunks=run_options["limit-chunks"], schema=NanoAODSchema, format="root")
     for attempt in range(5):
         try:
             return run(config.filesets, treename="Events", processor_instance=config.processor_instance)

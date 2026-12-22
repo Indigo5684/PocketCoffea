@@ -104,7 +104,7 @@ class ParslSlurmExecutorFactory(ExecutorFactoryABC):
         print("Ready to run with Parsl HTEX on SLURM (CLAIX).")
 
     def get(self):
-        return coffea_processor.parsl_executor(**self.customized_args())
+        return coffea_processor.ParslExecutor(**self.customized_args())
 
     def customized_args(self):
         return super().customized_args()
@@ -199,7 +199,7 @@ class DaskExecutorFactory(ExecutorFactoryABC):
         print(">> You can connect to the Dask viewer at http://localhost:8787")
 
     def get(self):
-        return coffea_processor.dask_executor(**self.customized_args())
+        return coffea_processor.DaskExecutor(**self.customized_args())
 
     def customized_args(self):
         args = super().customized_args()

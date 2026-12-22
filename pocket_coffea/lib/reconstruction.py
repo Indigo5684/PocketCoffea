@@ -7,7 +7,6 @@ import uproot
 from vector import MomentumObject4D
 import lhapdf
 
-from coffea import hist
 from coffea.nanoevents.methods import nanoaod
 
 from parameters.nureco import nureco

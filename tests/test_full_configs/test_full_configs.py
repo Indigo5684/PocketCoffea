@@ -57,7 +57,7 @@ def test_new_weights(base_path: Path, monkeypatch: pytest.MonkeyPatch, tmp_path_
         xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
-        schema=processor.NanoAODSchema,
+        schema=NanoAODSchema,
         format="root"
     )
     output = run(config.filesets, treename="Events",
@@ -97,7 +97,7 @@ def test_custom_weights(base_path: Path, monkeypatch: pytest.MonkeyPatch, tmp_pa
         xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
-        schema=processor.NanoAODSchema,
+        schema=NanoAODSchema,
         format="root"
     )
     output = run(config.filesets, treename="Events",
@@ -166,7 +166,7 @@ def test_delayed_eval(base_path: Path, monkeypatch: pytest.MonkeyPatch, tmp_path
         xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
-        schema=processor.NanoAODSchema,
+        schema=NanoAODSchema,
         format="root"
     )
     output = run(config.filesets, treename="Events",
@@ -323,7 +323,7 @@ def test_custom_weights_on_data(base_path: Path, monkeypatch: pytest.MonkeyPatch
         xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
-        schema=processor.NanoAODSchema,
+        schema=NanoAODSchema,
         format="root"
     )
     output = run(config.filesets, treename="Events",
@@ -362,7 +362,7 @@ def test_weights_data_subsamples(base_path: Path, monkeypatch: pytest.MonkeyPatc
         xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
-        schema=processor.NanoAODSchema,
+        schema=NanoAODSchema,
         format="root"
     )
     output = run(config.filesets, treename="Events",
@@ -416,7 +416,7 @@ def test_cartesian_categorization(base_path: Path, monkeypatch: pytest.MonkeyPat
         xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
-        schema=processor.NanoAODSchema,
+        schema=NanoAODSchema,
         format="root"
     )
     output = run(config.filesets, treename="Events",
@@ -462,7 +462,7 @@ def test_promptmva_eval(base_path: Path, monkeypatch: pytest.MonkeyPatch, tmp_pa
         xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
-        schema=processor.NanoAODSchema,
+        schema=NanoAODSchema,
         format="root",
     )
     output = run(
@@ -520,7 +520,7 @@ def test_skimming(base_path: Path, monkeypatch: pytest.MonkeyPatch, tmp_path_fac
         xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
-        schema=processor.NanoAODSchema,
+        schema=NanoAODSchema,
         format="root"
     )
     output = run(config.filesets, treename="Events",
@@ -548,7 +548,7 @@ def test_skimming(base_path: Path, monkeypatch: pytest.MonkeyPatch, tmp_path_fac
         if output["datasets_metadata"]["by_dataset"][dataset]["isMC"] == "True":
             tot_sumw = 0.
             for file in files:
-                ev = NanoEventsFactory.from_root(file, schemaclass=NanoAODSchema).events()
+                ev = NanoEventsFactory.from_root({file: "Events"}, schemaclass=NanoAODSchema).events()
                 sumw = ak.sum(ev.genWeight * ev.skimRescaleGenWeight)
                 tot_sumw += sumw
             assert np.isclose(tot_sumw, output["sum_genweights"][dataset])
@@ -579,7 +579,7 @@ def test_skimming(base_path: Path, monkeypatch: pytest.MonkeyPatch, tmp_path_fac
         xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
-        schema=processor.NanoAODSchema,
+        schema=NanoAODSchema,
         format="root"
     )
     output2 = run(config.filesets, treename="Events",
@@ -620,7 +620,7 @@ def test_skimming_hadd(base_path: Path, monkeypatch: pytest.MonkeyPatch, tmp_pat
         xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
-        schema=processor.NanoAODSchema,
+        schema=NanoAODSchema,
         format="root"
     )
     output = run(config.filesets, treename="Events",
@@ -646,7 +646,7 @@ def test_skimming_hadd(base_path: Path, monkeypatch: pytest.MonkeyPatch, tmp_pat
         if output["datasets_metadata"]["by_dataset"][dataset]["isMC"] == "True":
             tot_sumw = 0.
             for file in files:
-                ev = NanoEventsFactory.from_root(file, schemaclass=NanoAODSchema).events()
+                ev = NanoEventsFactory.from_root({file: "Events"}, schemaclass=NanoAODSchema).events()
                 sumw = ak.sum(ev.genWeight * ev.skimRescaleGenWeight)
                 tot_sumw += sumw
             assert np.isclose(tot_sumw, output["sum_genweights"][dataset])
@@ -682,7 +682,7 @@ def test_skimming_hadd(base_path: Path, monkeypatch: pytest.MonkeyPatch, tmp_pat
         xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
-        schema=processor.NanoAODSchema,
+        schema=NanoAODSchema,
         format="root"
     )
     output2 = run(config.filesets, treename="Events",
@@ -718,7 +718,7 @@ def test_columns_export(base_path: Path, monkeypatch: pytest.MonkeyPatch, tmp_pa
         xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
-        schema=processor.NanoAODSchema,
+        schema=NanoAODSchema,
         format="root"
     )
     output = run(config.filesets, treename="Events",
@@ -784,7 +784,7 @@ def test_columns_export_parquet(base_path: Path, monkeypatch: pytest.MonkeyPatch
         xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
-        schema=processor.NanoAODSchema,
+        schema=NanoAODSchema,
         format="root"
     )
     output = run(config.filesets, treename="Events",
@@ -794,8 +794,8 @@ def test_columns_export_parquet(base_path: Path, monkeypatch: pytest.MonkeyPatch
     assert output is not None
 
     # build the parquet dataset from output
-    ak.to_parquet.dataset("./columns/TTTo2L2Nu_2018/mu/4jets/nominal")
-    ak.to_parquet.dataset("./columns/DATA_SingleMuon_2018_EraA/2btag/nominal")
+    ak.to_parquet_dataset("./columns/TTTo2L2Nu_2018/mu/4jets/nominal")
+    ak.to_parquet_dataset("./columns/DATA_SingleMuon_2018_EraA/2btag/nominal")
     # load the parquet dataset
     dataset = ak.from_parquet("./columns/TTTo2L2Nu_2018/mu/4jets/nominal")
     assert dataset is not None
@@ -832,7 +832,7 @@ def test_skimming_presel_any_variation(base_path: Path, monkeypatch: pytest.Monk
         xrootdtimeout=XROOTD_TIMEOUT,
         chunksize=run_options["chunksize"],
         maxchunks=run_options["limit-chunks"],
-        schema=processor.NanoAODSchema,
+        schema=NanoAODSchema,
         format="root"
     )
     output = run(config.filesets, treename="Events",
@@ -860,7 +860,7 @@ def test_skimming_presel_any_variation(base_path: Path, monkeypatch: pytest.Monk
         if output["datasets_metadata"]["by_dataset"][dataset]["isMC"] == "True":
             tot_sumw = 0.
             for file in files:
-                ev = NanoEventsFactory.from_root(file, schemaclass=NanoAODSchema).events()
+                ev = NanoEventsFactory.from_root({file: "Events"}, schemaclass=NanoAODSchema).events()
                 sumw = ak.sum(ev.genWeight * ev.skimRescaleGenWeight)
                 tot_sumw += sumw
             assert np.isclose(tot_sumw, output["sum_genweights"][dataset])

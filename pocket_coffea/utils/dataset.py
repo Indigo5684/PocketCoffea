@@ -335,8 +335,9 @@ class Sample:
         return self.parentslist
 
     def check_files(self, prefix):
-        for f in self.fileslist:
-            ff = prefix + f
+        for f in self.fileslist_concrete:
+            # the local path Dataset.download copies the file to
+            ff = os.path.join(os.path.abspath(prefix), f.split("//")[-1].lstrip("/"))
             if not os.path.exists(ff):
                 print(f"Missing file: {ff}")
 
@@ -385,6 +386,11 @@ class Dataset:
         self.sort_replicas = sort_replicas
         self.append_parents = append_parents
         self.get_samples(self.cfg["files"])
+
+    @property
+    def sample_dict(self):
+        """The samples with their files at the sites (no redirector), as downloaded by `download`."""
+        return self.sample_dict_concrete
 
     # Function to build the dataset dictionary
     def get_samples(self, files):

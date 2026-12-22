@@ -837,6 +837,7 @@ class ExecutorFactoryManualABC(ABC):
         shared_config = self.config.clone()
         shared_config.do_postprocessing = False
         shared_config.set_filesets_manually({})
+        shared_config.workflow_options = self.job_workflow_options(shared_config.workflow_options)
         with open(f"{self.jobs_dir}/{SHARED_CONFIG_NAME}", "wb") as f:
             cloudpickle.dump(shared_config, f)
         fileset_files = []
@@ -852,6 +853,17 @@ class ExecutorFactoryManualABC(ABC):
             }
         yaml.dump(jobs_config, open(f"{self.jobs_dir}/jobs_config.yaml", "w"))
         return fileset_files
+
+    def job_workflow_options(self, workflow_options):
+        '''The workflow options of the jobs: a column dump path on the `/eos` mount becomes
+        `eos-prefix` + path, so the jobs write the files over XRootD and not through the mount of the
+        batch node, as for the output directory. Returns a new dict: the clone shares the one of the
+        user's configurator.'''
+        column_dir = workflow_options.get("dump_columns_as_arrays_per_chunk")
+        eos_prefix = self.run_options.get("eos-prefix")
+        if eos_prefix and isinstance(column_dir, str) and column_dir.startswith("/eos/"):
+            return {**workflow_options, "dump_columns_as_arrays_per_chunk": eos_prefix + column_dir}
+        return workflow_options
 
     @abstractmethod
     def prepare_jobs(self, splits):

@@ -400,3 +400,16 @@ def test_nothing_to_run_completes(store, monkeypatch):
     monkeypatch.setattr(job_tasks.PrepareJobs, "requires", lambda self: [])
     task = job_tasks.RunJobs(cfg="config.py", version="v1", workflow="local")
     assert luigi.build([task], local_scheduler=True, log_level="WARNING")
+
+
+def test_preparing_says_whether_the_outputs_fit(store, monkeypatch):
+    _, first = prepare()
+    finish(first)  # outputs of 13 bytes each
+    messages = []
+    monkeypatch.setattr(job_tasks.logger, "info", messages.append)
+    monkeypatch.setattr(job_tasks.logger, "warning", messages.append)
+    monkeypatch.setattr(job_utils, "free_space", lambda location: (20, 10**6, "disk"))
+    second = prepare_again(store, monkeypatch, FILESETS, reprocess=True)
+    assert len(second["jobs"]) == 3
+    assert any(m.startswith("The jobs' outputs go to") and "3 jobs of about 13 B" in m for m in messages)
+    assert any(m.startswith("The jobs' outputs may not fit") and "about 39 B" in m for m in messages)

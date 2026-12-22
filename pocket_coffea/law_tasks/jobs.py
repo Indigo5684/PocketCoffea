@@ -14,6 +14,7 @@ import shutil
 import socket
 import subprocess
 import tempfile
+from pathlib import Path
 
 # Written by PrepareJobs in its output directory while it prepares the jobs, and held by
 # RunJobs while it submits and polls them: two law runs never prepare one directory at
@@ -775,6 +776,249 @@ def job_size_suggestion(measures, target_hours, memory_margin=MEMORY_MARGIN):
         memory = math.ceil(max(peaks) * memory_margin / MEMORY_QUANTUM_MB) * MEMORY_QUANTUM_MB
         suggestion["mem-per-worker"] = f"{memory}MB"
     return suggestion
+
+
+# Where the time goes (Profile --parts): the cumulative time of the steps of
+# BaseProcessorABC.process, by the names of its methods (and of
+# CalibratorsManager.calibrate), in the analysis's code and PocketCoffea's (installed
+# libraries' functions of the same name do not count). NanoEvents reads a branch when a
+# step first uses it, so each step's time includes reading what it touches first.
+PROFILE_STATS = "profile.prof"
+PARTS = {
+    "metadata and skim": ("load_metadata", "load_metadata_extra", "process_extra_before_skim",
+                          "skim_events", "skip_existing_skimmed_chunk"),
+    "calibrations": ("calibrate",),
+    "objects and variables": ("process_extra_after_skim", "initialize_calibrators",
+                              "process_extra_after_calibrators", "apply_object_preselection",
+                              "count_objects", "define_common_variables_before_presel",
+                              "process_extra_before_presel", "define_common_variables_after_presel",
+                              "process_extra_after_presel"),
+    "preselection and categories": ("get_preselection_mask", "apply_preselections", "define_categories"),
+    "weights": ("define_weights", "compute_weights", "compute_weights_extra"),
+    "histograms": ("define_custom_axes_extra", "define_histograms", "define_histograms_extra",
+                   "fill_histograms", "fill_histograms_extra"),
+    "columns": ("define_column_accumulators", "define_column_accumulators_extra",
+                "fill_column_accumulators", "fill_column_accumulators_extra"),
+    "skim export": ("export_skimmed_chunk",),
+    "counting events": ("count_events",),
+}
+REST = "rest of process()"
+OUTSIDE = "outside process() (opening the files, merging the chunks' outputs)"
+TOP_FUNCTIONS = 15
+
+
+def _own_code(path):
+    """Whether a profiled function's file is the analysis's or PocketCoffea's, not an
+    installed library's or Python's."""
+    path = path.replace("\\", "/")
+    return "pocket_coffea/" in path or not ("-packages/" in path or path.startswith("~") or "/lib/python" in path)
+
+
+def time_by_part(stats, total):
+    """Seconds per PARTS entry, from the cumulative times in ``stats`` (pstats.Stats) of
+    the functions of each step, in the analysis's code and PocketCoffea's (a name found
+    in several of them counts once, with its largest time: an override calling super()
+    is nested in itself); the rest of BaseProcessorABC.process, and of ``total`` (the
+    seconds of the whole processing) the time outside it."""
+    largest = {}
+    for (path, _, name), (_, _, _, cumulative, _) in stats.stats.items():
+        if _own_code(path):
+            largest[name] = max(cumulative, largest.get(name, 0.0))
+    parts = {part: sum(largest.get(name, 0.0) for name in names) for part, names in PARTS.items()}
+    process = largest.get("process", 0.0)
+    parts[REST] = max(process - sum(parts.values()), 0.0)
+    parts[OUTSIDE] = max(total - process, 0.0)
+    return {part: round(seconds, 3) for part, seconds in parts.items()}
+
+
+def top_functions(stats, count=TOP_FUNCTIONS):
+    """The ``count`` functions of ``stats`` with the most cumulative time."""
+    ranked = sorted(stats.stats.items(), key=lambda item: -item[1][3])[:count]
+    return [
+        {"function": f"{path}:{line}({name})", "cumulative_s": round(cumulative, 3),
+         "own_s": round(own, 3), "calls": calls}
+        for (path, line, name), (_, calls, own, cumulative, _) in ranked
+    ]
+
+
+def directory_bytes(path):
+    """Bytes of the files under ``path`` (0 if it does not exist)."""
+    total = 0
+    for root, _, files in os.walk(path):
+        for name in files:
+            with contextlib.suppress(OSError):
+                total += os.path.getsize(os.path.join(root, name))
+    return total
+
+
+# Space where the jobs write (PrepareJobs): the store, for the jobs' inputs and outputs,
+# and the skim folder
+
+def human_bytes(value):
+    value = float(value)
+    for unit in ("B", "kB", "MB", "GB", "TB"):
+        if abs(value) < 1000 or unit == "PB":
+            return f"{value:.0f} {unit}" if unit == "B" else f"{value:.1f} {unit}"
+        value /= 1000
+    return f"{value:.1f} PB"
+
+
+def eos_location(location):
+    """(MGM URL, path) of an EOS location (an xrootd URL, or a /eos/<instance>/ path of
+    the FUSE mount, as at CERN), else None."""
+    if location.startswith("root://"):
+        host, _, path = location[len("root://"):].partition("/")
+        path = "/" + path.lstrip("/")
+        return (f"root://{host}", path) if path.startswith("/eos/") else None
+    parts = location.split("/")
+    if location.startswith("/eos/") and len(parts) > 2 and parts[2]:
+        instance = parts[2].split("-")[0]  # /eos/home-n/... is eoshome-n's, which eosuser serves
+        instance = "user" if instance == "home" else instance
+        return f"root://eos{instance}.cern.ch", location
+    return None
+
+
+def _command(args):
+    """The output of a command that reports space, or None when it is missing or fails."""
+    try:
+        done = subprocess.run(args, capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return done.stdout if done.returncode == 0 else None
+
+
+def eos_quota(mgm, path):
+    """(free, total) logical bytes of the EOS quota node of ``path``: from ``eos quota
+    -m``, else (the PocketCoffea image has no eos command) from XRootD's space query,
+    which EOS answers for group areas (/eos/cms/store/user) but not for user homes;
+    None when neither tells."""
+    out = _command(["eos", mgm, "quota", "-m", path]) or ""
+    for line in out.splitlines():
+        fields = dict(item.split("=", 1) for item in line.split() if "=" in item)
+        if fields.get("quota") == "node" and "maxlogicalbytes" in fields:
+            total, used = int(fields["maxlogicalbytes"]), int(fields["usedlogicalbytes"])
+            return max(total - used, 0), total
+    fields = dict(item.split("=", 1) for item in (_xrootd_space(mgm, path) or "").split("&") if "=" in item)
+    try:
+        total, free = int(fields["oss.space"]), int(fields["oss.free"])
+    except (KeyError, ValueError):
+        return None
+    return (free, total) if total > 0 else None
+
+
+def _xrootd_space(mgm, path):
+    """XRootD's answer to a space query on ``path`` ("oss.space=...&oss.free=..."), or
+    None."""
+    try:
+        from XRootD import client
+        from XRootD.client.flags import QueryCode
+    except ImportError:
+        return None
+    try:
+        status, response = client.FileSystem(mgm).query(QueryCode.SPACE, path, timeout=60)
+    except Exception:
+        return None
+    if not status.ok or not response:
+        return None
+    return response.decode(errors="replace").rstrip("\0") if isinstance(response, bytes) else str(response)
+
+
+def afs_quota(path):
+    """(free, total) bytes of the AFS volume of ``path`` (``fs listquota``, in kB), or
+    None."""
+    out = _command(["fs", "listquota", path]) or ""
+    lines = out.splitlines()
+    if len(lines) < 2:
+        return None
+    fields = lines[1].split()
+    try:
+        quota, used = int(fields[1]) * 1024, int(fields[2]) * 1024
+    except (IndexError, ValueError):
+        return None
+    return max(quota - used, 0), quota
+
+
+def free_space(location):
+    """(free bytes, total bytes, what was measured) where ``location`` is, or None when
+    it cannot be told: the EOS quota for an EOS path or URL, the AFS quota for an AFS
+    path (the disk's figures there are the whole cell's), the disk's otherwise."""
+    eos = eos_location(location)
+    if eos:
+        found = eos_quota(*eos)
+        return (*found, "EOS quota") if found else None
+    if "://" in location:
+        return None
+    path = os.path.abspath(location)
+    while not os.path.exists(path) and path != os.path.dirname(path):
+        path = os.path.dirname(path)
+    if os.path.realpath(path).startswith("/afs/"):
+        found = afs_quota(path)
+        return (*found, "AFS quota") if found else None
+    try:
+        usage = shutil.disk_usage(path)
+    except OSError:
+        return None
+    return usage.free, usage.total, "disk"
+
+
+def earlier_output_bytes(preparations_dir, exclude=()):
+    """The mean size of the job outputs of earlier preparations (None if there is none)."""
+    sizes = []
+    for path in glob.glob(os.path.join(preparations_dir, "*", "output", "output_job_*.coffea")):
+        if Path(path).parts[-3] not in exclude:
+            with contextlib.suppress(OSError):
+                sizes.append(os.path.getsize(path))
+    return sum(sizes) / len(sizes) if sizes else None
+
+
+def skim_bytes_per_event(profile_dir):
+    """{dataset: bytes of skim per event read} from the Profile reports in
+    ``profile_dir`` (profile*.json, the latest report of a dataset counts)."""
+    rates = {}
+    for path in sorted(glob.glob(os.path.join(profile_dir, "profile*.json")), key=os.path.getmtime):
+        report = _read_json(path) or {}
+        for name, measure in report.get("datasets", {}).items():
+            if measure.get("skim_bytes_per_event") is not None:
+                rates[name] = measure["skim_bytes_per_event"]
+    return rates
+
+
+def skim_estimate(filesets, rates):
+    """(bytes, datasets estimated) of the skims of ``filesets``: each dataset's events
+    (its metadata's nevents) times its own measured bytes per event, else the mean of
+    the measured datasets of its kind (simulation or data). None when nothing of its
+    kind was measured."""
+    by_kind = {}
+    for name, rate in rates.items():
+        if name in filesets:
+            by_kind.setdefault(_is_mc(filesets[name]["metadata"]), []).append(rate)
+    total, estimated = 0.0, 0
+    for name, fileset in filesets.items():
+        metadata = fileset.get("metadata", {})
+        kind = by_kind.get(_is_mc(metadata))
+        rate = rates.get(name, sum(kind) / len(kind) if kind else None)
+        if rate is None:
+            continue
+        total += rate * int(metadata.get("nevents") or 0)
+        estimated += 1
+    return (total, estimated) if estimated else None
+
+
+def space_report(what, location, need, how):
+    """(info line, warning or None) on whether ``need`` bytes (``how``: where the figure
+    comes from; None when it is unknown) fit in ``location``."""
+    space = free_space(location)
+    there = (f"{human_bytes(space[0])} free of {human_bytes(space[1])} ({space[2]})"
+             if space else "free space unknown")
+    if need is None:
+        return f"{what} go to {location}: {there}; their size is not known ({how}).", None
+    line = f"{what} go to {location}: about {human_bytes(need)} ({how}); {there}."
+    if space and need > space[0]:
+        return line, (
+            f"{what} may not fit in {location}: about {human_bytes(need)} ({how}), "
+            f"{human_bytes(space[0])} free ({space[2]}). Free some space, or write elsewhere."
+        )
+    return line, None
 
 
 # Merging the skimmed chunks (HaddSkims)

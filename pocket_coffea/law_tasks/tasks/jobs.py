@@ -7,6 +7,7 @@ law then submits, polls, resubmits failed jobs (``--retries``) and shows their s
 ($ANALYSIS_STORE) at the same path as the submitting node (AFS or EOS at CERN)."""
 
 import contextlib
+import cProfile
 import json
 import os
 import shutil
@@ -115,6 +116,32 @@ class PrepareJobs(BaseTask):
                 os.replace(self.law_directory(), self.local_path(f"law-before-{preparation}"))
             self.prepare(directory, preparation)
 
+    def space_reports(self, directory, preparation, base, output_dir, config, to_run, jobs):
+        """[(info line, warning or None)] on the space the jobs need: their outputs in the
+        store (sized from the outputs of earlier preparations) and, for a skim config, the
+        skims in its folder (sized from Profile's skim bytes per event)."""
+        reports = []
+        if jobs:
+            per_job = job_utils.earlier_output_bytes(os.path.join(directory, "preparations"), exclude=(preparation,))
+            need = per_job * len(jobs) if per_job is not None else None
+            how = (f"{len(jobs)} job{'s' if len(jobs) != 1 else ''} of about {job_utils.human_bytes(per_job)}, the mean output of earlier "
+                   "preparations" if per_job is not None else "no earlier preparation's outputs to size them from")
+            line, warning = job_utils.space_report("The jobs' outputs", str(output_dir), need, how)
+            inputs = job_utils.directory_bytes(base / "jobs")
+            reports.append((f"{line} Their inputs take {job_utils.human_bytes(inputs)}.", warning))
+        folder = getattr(config, "save_skimmed_files_folder", None)
+        if to_run and getattr(config, "save_skimmed_files", False) and folder:
+            profile_dir = Profile.req(self).local_path()
+            estimate = job_utils.skim_estimate(to_run, job_utils.skim_bytes_per_event(profile_dir))
+            if estimate:
+                need, estimated = estimate
+                how = (f"Profile's skim bytes per event times the datasets' events, {estimated} of "
+                       f"{len(to_run)} datasets")
+            else:
+                need, how = None, "run Profile to measure it"
+            reports.append(job_utils.space_report("The skims", folder, need, how))
+        return reports
+
     def prepare(self, directory, preparation):
         base = Path(directory, "preparations", preparation)
         output_dir = base / "output"
@@ -165,6 +192,10 @@ class PrepareJobs(BaseTask):
         )
         if warning:
             logger.warning(warning)
+        for line, warning in self.space_reports(directory, preparation, base, output_dir, config, to_run, jobs):
+            logger.info(line)
+            if warning:
+                logger.warning(warning)
         resources = {
             "site": site,
             "cores": run_options["cores-per-worker"],
@@ -638,6 +669,18 @@ class Profile(BaseTask):
     samples = law.CSVParameter(
         default=(), description="Profile only these samples. Default: all"
     )
+    parts = luigi.BoolParameter(
+        default=False,
+        description=(
+            "Also profile the processing with cProfile: the time of each step of the "
+            "processing (skim, calibrations, objects, preselection and categories, weights, "
+            "histograms, columns, skim export; each with the reading of the branches it "
+            "uses first) and the slowest functions go into the report, the profile itself "
+            "into profile.prof "
+            "(for snakeviz or pstats). cProfile slows the processing: take the job sizes "
+            "from a profile without it. Default: False"
+        ),
+    )
 
     def requires(self):
         return CreateDatasets.req(self)
@@ -649,6 +692,8 @@ class Profile(BaseTask):
         name = job_utils.PROFILE_REPORT
         if self.samples:
             name = f"profile-{'-'.join(sorted(self.samples))}.json"
+        if self.parts:
+            name = name.replace(".json", "-parts.json")
         return self.local_file_target(name)
 
     def run(self):
@@ -669,11 +714,27 @@ class Profile(BaseTask):
             }
             if not datasets:
                 raise ValueError(f"No dataset of the samples {list(self.samples)} in the config.")
+            # As the jobs: not postprocessed (Merge does it)
+            config.do_postprocessing = False
+            # A skim config writes its chunks here, not into its skim folder, where they
+            # would be taken for the jobs' (skim_skip_existing) and merged with them
+            skims = None
+            if getattr(config, "save_skimmed_files", False):
+                skims = scratch / "skims"
+                config.save_skimmed_files_folder = str(skims)
+                config.processor_instance.cfg.save_skimmed_files_folder = str(skims)
+            profiler = cProfile.Profile() if self.parts else None
             measures = {}
             for name, fileset in sorted(datasets.items()):
                 job_utils.reset_peak_memory()
                 start = _clock()
-                events = profile_dataset(name, fileset, config, run_options, self.profile_chunks)
+                if profiler:
+                    profiler.enable()
+                try:
+                    events = profile_dataset(name, fileset, config, run_options, self.profile_chunks)
+                finally:
+                    if profiler:
+                        profiler.disable()
                 seconds = _clock() - start
                 measures[name] = {
                     "sample": fileset["metadata"]["sample"],
@@ -682,9 +743,13 @@ class Profile(BaseTask):
                     "events_per_second": round(events / seconds, 1) if seconds > 0 else None,
                     "peak_mb": job_utils.peak_memory_mb(),
                 }
-                logger.info(
-                    f"{name}: {events} events in {seconds:.1f} s, peak {measures[name]['peak_mb'] or 0:.0f} MB"
-                )
+                line = f"{name}: {events} events in {seconds:.1f} s, peak {measures[name]['peak_mb'] or 0:.0f} MB"
+                if skims is not None:
+                    written = job_utils.directory_bytes(skims / name)
+                    measures[name]["skim_bytes"] = written
+                    measures[name]["skim_bytes_per_event"] = round(written / events, 1) if events else None
+                    line += f", skim {job_utils.human_bytes(written)}"
+                logger.info(line)
             suggestion = job_utils.job_size_suggestion(measures, self.target_hours)
             report = {
                 "host": socket.gethostname(),
@@ -694,7 +759,19 @@ class Profile(BaseTask):
                 "datasets": measures,
                 "suggestion": suggestion,
             }
+            if profiler:
+                import pstats
+
+                profiler.dump_stats(str(scratch / job_utils.PROFILE_STATS))
+                stats = pstats.Stats(str(scratch / job_utils.PROFILE_STATS))
+                report["parts"] = job_utils.time_by_part(stats, sum(m["seconds"] for m in measures.values()))
+                report["top_functions"] = job_utils.top_functions(stats)
+                total = sum(report["parts"].values()) or 1.0
+                for part, seconds in sorted(report["parts"].items(), key=lambda item: -item[1]):
+                    logger.info(f"{part}: {seconds:.1f} s ({seconds / total:.0%})")
             shutil.rmtree(scratch / "config")
+            if skims is not None:
+                shutil.rmtree(skims, ignore_errors=True)
             with open(scratch / self.output().basename, "w") as f:
                 json.dump(report, f, indent=1)
         logger.info(f"Suggested run options for jobs of {self.target_hours} h: {json.dumps(suggestion)}")

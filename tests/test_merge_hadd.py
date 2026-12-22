@@ -49,7 +49,10 @@ def _install_fake_root():
         def Add(self, f):
             pass
 
-        def CloneTree(self, n):
+        def GetEntries(self):
+            return 0
+
+        def CloneTree(self, n, option=""):
             return _Tree()
 
     class _File:

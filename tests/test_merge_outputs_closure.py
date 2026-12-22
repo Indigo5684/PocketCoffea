@@ -24,6 +24,7 @@ from pocket_coffea.lib.weights.common import common_weights
 from pocket_coffea.parameters import defaults
 from pocket_coffea.parameters.cuts import passthrough
 from pocket_coffea.scripts.merge_outputs import merge_outputs
+from pocket_coffea.scripts.split_output import split_output
 from pocket_coffea.utils.configurator import Configurator
 from pocket_coffea.workflows.base import BaseProcessorABC
 
@@ -85,9 +86,9 @@ def run(dataset, postprocess=True):
     return runner(cfg.filesets, treename="Events", processor_instance=cfg.processor_instance), cfg
 
 
-def assert_same_output(out, ref, datasets=("TT_2018",)):
+def assert_same_output(out, ref, datasets=("TT_2018",), categories=CATEGORIES):
     for ds in datasets:
-        for cat in CATEGORIES:
+        for cat in categories:
             h = out["variables"]["nJetGood"]["TT"][ds][{"cat": cat}]
             h_ref = ref["variables"]["nJetGood"]["TT"][ds][{"cat": cat}]
             np.testing.assert_allclose(h.values(flow=True), h_ref.values(flow=True), rtol=1e-6)
@@ -97,7 +98,7 @@ def assert_same_output(out, ref, datasets=("TT_2018",)):
                     ref[key][cat][ds]["TT"]["nominal"], rel=1e-6), (key, cat, ds)
         for step in ("initial", "skim", "presel"):
             assert out["cutflow"][step][ds] == ref["cutflow"][step][ds], (step, ds)
-        for cat in CATEGORIES:
+        for cat in categories:
             assert out["cutflow"][cat][ds]["TT"] == ref["cutflow"][cat][ds]["TT"], (cat, ds)
         assert out["sum_genweights"][ds] == pytest.approx(ref["sum_genweights"][ds], rel=1e-6)
 
@@ -146,7 +147,7 @@ def test_explicit_job_outputs_without_cfg_are_not_postprocessed(jobs, tmp_path):
     assert raw_sum != pytest.approx(direct)
 
 
-def write_jobs_config(jobs, tmp_path, outputs):
+def write_jobs_config(jobs, tmp_path, outputs, split_by_category=False):
     job_dir = tmp_path / "jobs"
     output_dir = tmp_path / "output"
     job_dir.mkdir()
@@ -155,7 +156,7 @@ def write_jobs_config(jobs, tmp_path, outputs):
         "job_name": "closure",
         "job_dir": str(job_dir),
         "output_dir": str(output_dir),
-        "split_by_category": False,
+        "split_by_category": split_by_category,
         "config_pkl_total": jobs["config_pkl"],
         "jobs_list": {f"job_{i}": {"filesets": {"TT_2018": {"metadata": {"sample": "TT"}}},
                                    "output_file": out}
@@ -186,6 +187,40 @@ def test_jobs_config_merge_with_a_missing_output(jobs, tmp_path):
     # --skip-check merges the outputs that exist; here they cover every file.
     merge_outputs([], None, jobs_config=job_dir, max_mem_gb=1000, skip_check=True)
     assert_same_output(load(merged_file), jobs["direct"])
+
+
+def split_job_outputs(jobs, folder):
+    """The files that jobs run with split-by-category leave in the output directory, one category
+    per file, named as in job.sh: output_category<n>_job_<i>.coffea. Return the output_file of
+    each job in jobs_config.yaml, which is not written in this mode."""
+    for i, raw in enumerate(jobs["outputs"]):
+        split_output(raw, str(folder / f"tmp{i}.coffea"), by="category", ncategory_per_file=1, overwrite=False)
+        for n in range(len(CATEGORIES)):
+            os.rename(folder / f"tmp{i}_category{n}.coffea", folder / f"output_category{n}_job_{i}.coffea")
+    return [str(folder / f"output_job_{i}.coffea") for i in range(len(jobs["outputs"]))]
+
+
+def test_jobs_config_merge_of_split_jobs_gives_one_run(jobs, tmp_path):
+    job_dir, output_dir = write_jobs_config(jobs, tmp_path, split_job_outputs(jobs, tmp_path), split_by_category=True)
+    merge_outputs([], None, jobs_config=job_dir, max_mem_gb=1000)
+
+    assert sorted(os.listdir(output_dir)) == ["output_merged_category0.coffea", "output_merged_category1.coffea"]
+    for n, cat in enumerate(sorted(CATEGORIES)):  # split-output sorts the categories
+        merged = load(os.path.join(output_dir, f"output_merged_category{n}.coffea"))
+        assert list(merged["variables"]["nJetGood"]["TT"]["TT_2018"].axes["cat"]) == [cat]
+        assert set(merged["sumw"]) == set(merged["sumw2"]) == {cat}
+        assert set(merged["cutflow"]) == {"initial", "skim", "presel", cat}
+        # each file is normalized on its own, with the sum of weights of the whole dataset
+        assert_same_output(merged, jobs["direct"], categories=[cat])
+
+
+def test_jobs_config_merge_of_split_jobs_with_a_missing_job(jobs, tmp_path):
+    outputs = split_job_outputs(jobs, tmp_path) + [str(tmp_path / "output_job_9.coffea")]
+    job_dir, output_dir = write_jobs_config(jobs, tmp_path, outputs, split_by_category=True)
+    with pytest.raises(SystemExit) as exc:
+        merge_outputs([], None, jobs_config=job_dir, max_mem_gb=1000)
+    assert exc.value.code == 1
+    assert os.listdir(output_dir) == []
 
 
 def test_jobs_config_exclude_samples_drops_their_jobs(jobs, tmp_path):

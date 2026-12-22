@@ -21,6 +21,7 @@ from pocket_coffea.utils.configurator import Configurator
 from pocket_coffea.utils.utils import load_config, path_import, adapt_chunksize, save_failed_jobs, load_failed_jobs, FAILED_JOBS_FILENAME
 from pocket_coffea.utils.logging import setup_logging, try_and_log_error
 from pocket_coffea.utils.run import get_runner
+from pocket_coffea.utils.processed_events import compare_processed_events, report_processed_events
 from pocket_coffea.utils.time import wait_until
 from pocket_coffea.parameters import defaults as parameters_utils
 from pocket_coffea.executors import executors_base, executors_manual_jobs
@@ -104,17 +105,22 @@ def _resolve_local_chunksize(chunksize_cfg, filesets):
 @click.option("--filter-datasets", type=str, help="Filter the datasets to be processed (comma separated list)")
 @click.option("--resubmit-failed", is_flag=True, help="Resubmit only failed jobs from previous run (requires failed_jobs.json)", default=False)
 @click.option("--skip-bad-files", is_flag=True, default=False,
-              help="Tell Coffea's Runner to skip files that fail to open (xrootd timeout, "
-                   "missing file, corrupted ROOT header) instead of aborting the run. "
-                   "Works for every executor; for manual-jobs executors (`condor@*`) it is "
-                   "shipped to the inner job via inner_run_options.yaml.")
+              help="Tell Coffea's Runner to skip every chunk whose processing raises an OSError "
+                   "(a file that fails to open or read, but also e.g. a full disk) instead of "
+                   "aborting the run. The run then fails at the end if events are missing "
+                   "(see --allow-missing-events). Works for every executor; for manual-jobs "
+                   "executors (`condor@*`) it is shipped to the inner job via inner_run_options.yaml, "
+                   "and merge-outputs -jc checks the events.")
 @click.option("--timeit", is_flag=True, help="Measure throughput; automatically select files and local chunks")
+@click.option("--allow-missing-events", is_flag=True, default=False,
+              help="Only warn, instead of failing, when the events processed for a dataset differ "
+                   "from the nevents of its metadata or a dataset is absent from the output.")
 
 def run(cfg,  custom_run_options, fileset, outputdir, test, limit_files, limit_samples,
            limit_chunks, executor, scaleout, chunksize,
            queue, loglevel, process_separately, executor_custom_setup,
            filter_years, filter_samples, filter_datasets, resubmit_failed,
-           skip_bad_files, timeit):
+           skip_bad_files, timeit, allow_missing_events):
     '''Run an analysis on NanoAOD files using PocketCoffea processors'''
     # Setting up the output dir
     os.makedirs(outputdir, exist_ok=True)
@@ -367,6 +373,10 @@ def run(cfg,  custom_run_options, fileset, outputdir, test, limit_files, limit_s
 
     start_time = time.time()
     timing_stats = {}
+    # Compare the events processed with the nevents of each dataset, except for partial runs.
+    # A condor job (--fileset) holds only part of each dataset: merge-outputs -jc checks those.
+    check_events = not (test or timeit or fileset or run_options.get("limit-files") or run_options.get("limit-chunks"))
+    event_problems = []
         
     if not process_separately:
         # Running on all datasets at once
@@ -405,6 +415,8 @@ def run(cfg,  custom_run_options, fileset, outputdir, test, limit_files, limit_s
         print(f"Saving output to {outfile.format('all')}")
         save(output, outfile.format("all") )
         print_processing_stats(output, start_time, _executor_worker_count(executor_name, run_options))
+        if check_events:
+            event_problems += compare_processed_events(output, filesets_to_run)
 
     else:
         if run_options["group-samples"] is not None:
@@ -482,6 +494,9 @@ def run(cfg,  custom_run_options, fileset, outputdir, test, limit_files, limit_s
                     output, dataset_start_time,
                     _executor_worker_count(executor_name, run_options),
                 )
+                # A group that failed is reported with the failed jobs, not here
+                if check_events:
+                    event_problems += compare_processed_events(output, fileset_)
 
         # Save the list of failed jobs
         if len(failed_jobs_list) > 0:
@@ -514,6 +529,15 @@ def run(cfg,  custom_run_options, fileset, outputdir, test, limit_files, limit_s
         
     # Closing the executor if needed
     executor_factory.close()
+
+    if check_events:
+        error = report_processed_events(
+            event_problems, tolerated=allow_missing_events,
+            hint="The outputs are saved. Look for skipped chunks in the log ('Failed processing file'); "
+                 "rerun with --allow-missing-events if this is expected.")
+        if error:
+            logging.error(error)
+            sys.exit(1)
 
 
 

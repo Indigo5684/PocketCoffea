@@ -112,15 +112,22 @@ Options:
                                   separated list)
   --resubmit-failed               Resubmit only failed jobs from previous run
                                   (requires failed_jobs.json)
-  --skip-bad-files                Tell Coffea's Runner to skip files that fail
-                                  to open (xrootd timeout, missing file,
-                                  corrupted ROOT header) instead of aborting
-                                  the run. Works for every executor; for
-                                  manual-jobs executors (`condor@*`) it is
-                                  shipped to the inner job via
-                                  inner_run_options.yaml.
-  --timeit                        Measure throughput; automatically select
-                                  files and local chunks
+  --skip-bad-files                Tell Coffea's Runner to skip every chunk whose
+                                  processing raises an OSError (a file that
+                                  fails to open or read, but also e.g. a full
+                                  disk) instead of aborting the run. The run
+                                  then fails at the end if events are missing
+                                  (see --allow-missing-events). Works for every
+                                  executor; for manual-jobs executors
+                                  (`condor@*`) it is shipped to the inner job
+                                  via inner_run_options.yaml, and merge-outputs
+                                  -jc checks the events.
+  --timeit                        Measure throughput; automatically select files
+                                  and local chunks
+  --allow-missing-events          Only warn, instead of failing, when the events
+                                  processed for a dataset differ from the
+                                  nevents of its metadata or a dataset is absent
+                                  from the output.
   --help                          Show this message and exit.
 ```
 
@@ -230,6 +237,16 @@ $> pocket-coffea run  --cfg analysis_config.py -o output --executor dask@lxplus 
 `Runner` does, including the file open in the preprocessing step. Without `skip-bad-files`, one
 file that does not open in this time fails the whole job. Increase it (e.g. `xrootd-timeout: 300`)
 if many jobs fail with `XRootD error: [ERROR] Operation expired` when the storage is under load.
+
+With `skip-bad-files`, Coffea skips every chunk whose processing raises an `OSError`: a file
+that does not open, but also, for example, a full disk. It only prints a warning ("Failed
+processing file"). So at the end of `run`, and of `merge-outputs -jc` for manual jobs, the
+events read for each dataset (`cutflow["initial"]`) are compared with the `nevents` of its
+metadata. A dataset that is short or absent from the output is listed, and the command exits
+with an error after saving the outputs. When this is expected, pass `--allow-missing-events` to
+`run`, or `--skip-initial-events-check <dataset>` to `merge-outputs` (with `--skip-check` it
+only warns). The check is skipped for partial runs: `--test`, `--limit-files`, `--limit-chunks`
+and `--timeit`.
 
 The user can also modify on the fly some run options using arguments to the `pocket-coffea
 run` script. For example, limiting the number of files or number of chunks to analyse (for

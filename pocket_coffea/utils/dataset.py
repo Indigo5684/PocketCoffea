@@ -535,7 +535,9 @@ class Dataset:
             elif isinstance(self.sample_dict[key], list):
                 filelist = self.sample_dict[key]
             else:
-                raise NotImplemented
+                raise NotImplementedError(
+                    f"The entry {key} must be a dict or a list of files, not {type(self.sample_dict[key]).__name__}"
+                )
             for i, fname in enumerate(filelist):
                 if i % 5 == 0:
                     # print some progress info
@@ -558,7 +560,9 @@ class Dataset:
             elif isinstance(self.sample_dict[key], list):
                 out_dict[key] = new_list
             else:
-                raise NotImplemented
+                raise NotImplementedError(
+                    f"The entry {key} must be a dict or a list of files, not {type(self.sample_dict[key]).__name__}"
+                )
 
         for i, r in enumerate(run_futures):
             r.result()
